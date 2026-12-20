@@ -13,6 +13,7 @@ let outlineObserver: MutationObserver | undefined
 let outlineFrame: number | undefined
 
 const sections = [
+  { prefix: '/blog/', key: 'blog', label: '教程博客', eyebrow: 'TUTORIALS', icon: '✦' },
   { prefix: '/guide/', key: 'guide', label: '新手指南', eyebrow: 'GETTING STARTED', icon: '✦' },
   { prefix: '/deploy/', key: 'deploy', label: '部署指南', eyebrow: 'DEPLOYMENT', icon: '⬡' },
   { prefix: '/handbook/', key: 'handbook', label: '深度文档', eyebrow: 'HANDBOOK', icon: '◫' },
@@ -161,9 +162,10 @@ watch(() => route.path, () => {
     <template #doc-before>
       <div class="doc-context">
         <nav class="doc-breadcrumb" aria-label="面包屑">
-          <a :href="withBase('/')">文档中心</a>
+          <a v-if="section.key === 'blog'" :href="withBase('/blog/')" target="_self">← 全部教程</a>
+          <a v-else :href="withBase('/')">文档中心</a>
           <span aria-hidden="true">/</span>
-          <strong>{{ section.label }}</strong>
+          <strong>{{ section.key === 'blog' ? frontmatter.kind : section.label }}</strong>
         </nav>
         <div class="doc-context-meta">
           <span class="doc-section-chip"><b>{{ section.icon }}</b>{{ section.eyebrow }}</span>

@@ -1,3 +1,8 @@
+## 2026-12-20 AnxiPanel 教程博客
+
+- 官网导航新增[教程博客](https://anxiyizhi.github.io/stardew-server-anxi-panel/blog/)，复用原教程站的 Vue 首页、图标、Markdown 索引、封面动效和收藏。新手开服、日常维护与问题排查各 3 篇。正文保留本站目录、阅读进度、深色模式和独立地址，同步修正存档手册的导入按钮与角色选择说明。
+- 变更集中在 `website/docs/blog/` 和 `website/docs/.vitepress/`。面板应用、接口和运行镜像保持原样。官网构建成功，Chrome 在 1440、390、320 宽度完成首页进出、筛选、搜索、收藏持久化、卡片预览和全部 9 篇目录回滚验证。详情见[官网维护记录](11-docs-portal.md)。
+
 ## 2026-11-16 0.8.5 存档上传版本识别修复
 
 - `save-import.ts` 的 `saveImportRuntimeUnsupported` 与后端 `supportsTransactionalImportVersion` 对齐，接受完整版本 `1.5.0-preview.125` 和 `1.5.0-preview.140`。桌面存档页的三处上传入口与移动存档页共用该判断，`.140` 且版本匹配时可打开上传流程。

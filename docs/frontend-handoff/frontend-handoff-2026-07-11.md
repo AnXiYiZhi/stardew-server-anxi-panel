@@ -1,3 +1,9 @@
+## 2026-12-20 教程博客接手
+
+- 官网 `/blog/` 复用 hlpe 的 `TutorialHome.vue`、图标、卡片样式和 `guides.data.ts`。官网现有 VitePress 提供正文，导航、文章返回入口及窄屏样式在 `.vitepress/config.ts`、`theme/ThemeLayout.vue` 和 `theme/custom.css`。首批 9 篇位于 `website/docs/blog/{start,manage,fix}`。存档手册同步了导入和原主机角色选项。无接口变动。
+- 在仓库根执行 `npm --prefix website run docs:build` 通过。Browser plugin not available，使用 Playwright 和 Chrome 验证 16 个宽度无横向溢出，桌面 1440 和手机 390、320 全部文章及交互通过。核对正文链接 25 条，含 2 个锚点。保留站点 base 路径，收藏只保存在当前浏览器。
+- 跨教程首页与文章的链接用 `target="_self"` 在当前标签加载，解决 VitePress 1.6.4 的目录滚动回调在布局卸载后访问空节点的问题。以后改导航，须覆盖点目录、滑到末尾、回顶后立即返回及控制台检查。重建后重新启动任务预览。写作约定和素材说明见[官网维护记录](../11-docs-portal.md)。
+
 ## 2026-11-16 0.8.5 存档上传修复接手
 
 - 现场 `serverVersion` 与 `expectedServerVersion` 均为 `1.5.0-preview.140` 且 `junimoVersionMatches=true`，旧前端的 `.125` 后缀判断使桌面和移动端按钮禁用。现仅修改 `save-import.ts` 的共用版本能力判断及 `test-save-import.ts`。

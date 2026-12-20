@@ -14,6 +14,8 @@ export default defineConfig({
     nav: [
       { text: '首页', link: '/' },
       { text: '快速上手', link: '/guide/getting-started' },
+      // Leave the article's scroll handlers with its document when switching layouts.
+      { text: '教程博客', link: '/blog/', target: '_self' },
       { text: '部署指南', link: '/deploy/requirements' },
       { text: '日常维护', link: '/maintain/update' },
       { text: '深度文档', link: '/handbook/' },

@@ -1,5 +1,12 @@
 # 文档门户网站建设方案
 
+## 2026-12-20 AnxiPanel 教程博客
+
+- [教程首页](https://anxiyizhi.github.io/stardew-server-anxi-panel/blog/) 接入现有 Pages，官网首页和原文档 URL 保持不变。复用 hlpe 的首页、搜索、收藏、图标、卡片预览及内容加载逻辑，继续使用本仓 VitePress 依赖。文章使用官网阅读布局。来源工程和它的本机依赖无需随站点部署。
+- 新教程放在 `website/docs/blog/<分类目录>/<英文短名>.md`。参考 `blog/start/deploy.md`，填写 `title`、`kind`、`description`、`example`、`keywords` 和 `cover`，正文写同名一级标题，首个二级标题作为预览步骤。分类由 `kind` 聚合，封面编号决定默认顺序，允许同类文章复用插图。站内引用使用相对 Markdown 链接，发布后保持文章路径稳定，收藏按路径记录在本机浏览器。
+- `website/docs/.vitepress/theme/blog/covers.webp` 是本次用内置图像生成工具制作的九宫格，保存在组件目录，构建自动生成哈希。样式中的 `data-cover` 从左到右、从上到下取 1–9，对应部署、安装、邀请、存档、Mod、更新、面板访问、Steam 授权和连线。后续换图时注意构图、裁切边缘和悬停展开起点。
+- 验证使用 `npm --prefix website run docs:build` 与 `npm --prefix website run docs:preview`。Chrome 检查 320–1792 像素的 16 个宽度和 25 条正文链接。另在 1440、390、320 三种宽度分别从官网进入博客，核对 9 篇教程标题、摘要、目录跳转、快速滚动返回、搜索、收藏刷新、取消收藏与预览，终轮无控制台异常。960–1119 像素的官网导航已收紧间距，为有侧栏的页面保留右侧菜单。
+
 ## 2026-11-16 v0.8.5 公开文档
 
 - README、首页及当前部署/更新/FAQ 示例同步到 `v0.8.5`；历史更新日志与 `v0.8.4` 安装重试能力的最低版本说明保留。首页和新增版本日志说明 Junimo `.140` 在桌面/移动端的上传误禁用修复，并说明未知版本、组件不匹配的拦截继续保留。

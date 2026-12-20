@@ -135,6 +135,14 @@ body {
   color: var(--vp-c-brand-1) !important;
 }
 
+/* Keep all eight links and the overflow menu visible beside the desktop sidebar. */
+@media (min-width: 960px) and (max-width: 1119px) {
+  .VPNavBar .VPNavBarSearch { padding-left: 16px; }
+  .VPNavBar .DocSearch-Button-Keys { display: none; }
+  .VPNavBar .DocSearch-Button-Placeholder { padding-right: 0; }
+  .VPNavBar .VPNavBarMenu .VPNavBarMenuLink { padding-inline: 7px; }
+}
+
 /* 顶部导航栏的“快速上手”胶囊按钮 */
 
 /* 顶部导航栏的"快速上手"胶囊按钮 —— 紧凑样式 */
@@ -948,6 +956,7 @@ body {
   --section-rgb: 22 131 95;
 }
 
+.anxi-layout.section-blog { --section-accent: #254ec7; --section-rgb: 37 78 199; }
 .anxi-layout.section-guide { --section-accent: #16835f; --section-rgb: 22 131 95; }
 .anxi-layout.section-deploy { --section-accent: #3e70c9; --section-rgb: 62 112 201; }
 .anxi-layout.section-handbook { --section-accent: #7157c7; --section-rgb: 113 87 199; }
@@ -955,6 +964,7 @@ body {
 .anxi-layout.section-faq { --section-accent: #bd5364; --section-rgb: 189 83 100; }
 .anxi-layout.section-changelog { --section-accent: #a86f16; --section-rgb: 168 111 22; }
 
+.dark .anxi-layout.section-blog { --section-accent: #a6baff; }
 .dark .anxi-layout.section-guide { --section-accent: #59d5a5; }
 .dark .anxi-layout.section-deploy { --section-accent: #8db6ff; }
 .dark .anxi-layout.section-handbook { --section-accent: #b9a8ff; }
@@ -1250,6 +1260,12 @@ body {
   margin-top: 20px;
   border-radius: 99px;
   background: linear-gradient(90deg, var(--section-accent), rgb(var(--section-rgb) / 0.15));
+}
+
+.anxi-layout.section-blog .VPDoc .vp-doc > div > h1 {
+  font-size: clamp(24px, 7.2vw, 44px);
+  line-height: 1.25;
+  letter-spacing: -0.035em;
 }
 
 .anxi-layout:not(.section-docs) .vp-doc > div > h1 + p {
