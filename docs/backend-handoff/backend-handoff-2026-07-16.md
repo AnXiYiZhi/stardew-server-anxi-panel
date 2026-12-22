@@ -1,3 +1,9 @@
+## 2026-12-22 v0.8.7 发布接手
+
+- [候选 51065526187](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526187) 用时 26 分 11 秒，[正式提升 51109865135](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51109865135) 用时 98 秒。提交 `35bc552c023f` 的 `sha256:529f54270cf0f520ba11ae89762d510df4d91e5ad22e8fd33e87bfcd261fdde8` 已在三仓六个引用核对。正式冒烟和清理未报错。
+- 本次执行新装、重启、v0.8.6 Web 升级和不健康目标回滚。运行栈清单及迁移边界未变，跳过远程制品复查与更早版本升级。人工签核保留了 26 项缺少独立回执的记录，详见[发布记录](../09-image-build.md)。
+- 后端回归、Junimo 网络集成、SQLite 恢复和非目标数据保护通过。`GET /api/version` 返回的 `runtimeUpgrade.controlVersion` 来自面板内置清单。若已有世界仍加载旧版，按[升级指南](https://anxipanel.cc.cd/maintain/update)核对预检、管理员授权、游戏组操作和启动日志。真实旧世界迁移及升级后联机暂停仍缺该候选的专项回执。
+
 ## 2026-12-22 更新中心目标版本接手
 
 - `backend/internal/games/stardew_junimo/config/runtime_upgrade_policy.go` 将清单的 Control 版本作为可选 `controlVersion` 提供给 `/api/version`。沿用原 `stardew_junimo` 预检、授权和回滚路径，未给安装过的世界添加自动替换操作。

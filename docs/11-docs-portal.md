@@ -1,5 +1,12 @@
 # 文档门户网站建设方案
 
+## 2026-12-22 v0.8.7 公开文档
+
+- [GitHub Release](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.7)、README、首页、更新日志、升级指南、部署指南、三种安装示例和 FAQ 已同步。说明面板更新、检查组件和确认影响范围各自的作用。v0.8.6 仍保留原版修复记录，相关链接改指 `#v0-8-6`。
+- 主线 `4e336c2daa401bffae852935bb426cf917dcef80` 构建通过。[Pages 51112054571](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51112054571) 在 16:38:32 至 16:39:19 UTC 完成，部署 `8764863722` 成功，线上 11 项检查通过。[兼容性检查](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51112054570)通过。
+- 正式站按上次同步的 `35bc552c023f` 合并八份文档，另改四份教程里的历史链接。独立站 80 项测试、构建和部署预演通过。16:39:32 UTC，Worker `anxipanel-feedback` 从 `ba34788f` 切换到 `76c76afe`，新版本接收全部流量。脚本 ETag、处理器、运行配置和绑定名称一致。已将独立项目 README 的同步基线更新至上述文档提交。
+- [正式站](https://anxipanel.cc.cd/changelog)首次命中旧缓存。随后直接访问原地址，缓存命中时也已显示 v0.8.7。与 [Pages](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 比对首条和 GitHub 链接。正式站 21 个地址均返回 200，桌面 1841 和手机 390 宽度下目录与正文一致，未见横向溢出。`/faq/` 现在转入 `/blog/`，在问答中分别打开升级步骤和 Nexus 问题，确认前者指向当前升级流程、后者链接到正确的历史修复。
+
 ## 2026-12-22 v0.8.6 公开文档
 
 - [GitHub Release v0.8.6](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.6) 已公开。回读确认中文正文、升级清单和四个下载文件正确，保留 `minimumUpdaterVersion=0.7.3`、`blocked=false` 以及原有提醒和确认要求。GitHub latest 仍指向旧版准备版本。

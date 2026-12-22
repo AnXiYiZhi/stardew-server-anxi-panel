@@ -33,6 +33,7 @@
 - Windows pwsh7。对官网日志做 GitHub Release 盘点时，直接用 `@(Invoke-RestMethod ...)` 接收顶层数组，分页把一整页当成一条，错误投影为 0 个正式版本。读取 HTTP 内容后使用 `ConvertFrom-Json -NoEnumerate -AsHashtable` 保留页内数组，再逐项展开并校验总数和最新 tag，实际为 81 个。适用于 GitHub 分页返回顶层数组的端点。
 - 官网读取工具对 GitHub Pages 返回不可访问时，先从 GitHub Pages API 确认正式 URL，再用有界 HTTPS 读回首页和更新日志。直接请求均为 200，旧线上内容可核对。网页工具返回不可访问时，站点状态以实际公开 URL 的 HTTP 回执为准。
   最近补充（2026-12-22，Windows pwsh 7，官网发布）。网页工具未能读取正式域名，有界 HTTPS GET 确认 Cloudflare 未命中缓存的升级页仍属旧构建。GitHub Pages 与正式站独立。默认 cf 配置仅有 DNS 范围，项目配置的 whoami 退出 0 但 authenticated 为 false，列项目也曾因账号发现失败退出 1。CLI 结果可能夹有代理告警、分页统计与终端色码，直接按 JSON 解码失败。先去除提示并验证结构和身份。npm 有 Wrangler 包缓存但缺元数据，纯离线解析报 ENOTCACHED。用已锁定的本地 Wrangler 或指定同版从官方源补全元数据，按文档以现有 OAuth 会话在进程内核对账号与域名，再预演和发布。禁止打印、落盘或持久化凭据。详见 docs/09-image-build.md。
+  同日补充（2026-12-22，Windows pwsh 7，v0.8.7 官网）。Worker 发布后首轮日志检查退出 1，首页已更新，`/changelog` 命中旧缓存。对原地址只读复查，先确认缓存未命中时的首条版本，再确认普通请求命中缓存时也正确，勿重放部署。另一次静态检查仅 20/21 命中，`/faq/` 返回 200 但已转向 `/blog/`，正文需打开具体问答才可见。先核最终路由，再用浏览器分别核对升级说明和历史修复锚点。
 
 ## 2026-10-27 正式发布工具记录
 

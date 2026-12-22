@@ -1,5 +1,15 @@
 # Junimo 更新替换交接 2026年10月15日
 
+## 2026-12-22 v0.8.7 正式发布
+
+[GitHub Release](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.7) 于 16:30:30 UTC 公开。带注释标签 `v0.8.7` 的对象为 `8277a30c43ef7c868142204d0bb5c48543dae6b1`，指向[候选 51065526187](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526187) 的提交 `35bc552c023f46a94d911deb777a5ad34b5a89ba`。签核时主线 `21e8d69fd010cd8d218bc8afc306c4f3f5193c85` 与候选仅相差三份允许的发布控制文件。
+
+- 候选耗时 26 分 11 秒。执行范围和跳过原因见下方候选验证结果。v0.8.6 经 Web 升级与不健康目标回滚均通过。自动发布仅跳过打标与提升。所有者指定发布该候选后，通过 `manual_signoff` 记录 26 个缺少独立候选回执的专项，包括真实 Steam 邀请、旧世界迁移和升级后联机暂停。没有把这些项目标为通过。
+- [签核制品 17569505451](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51109865135/artifacts/17569505451) 已下载校验。验收文件 SHA256 为 `53cd3696a142cc827eb18ff2bbb3be868611fe34db03d483c4fbf1845ae10979`，候选证明文件 SHA256 为 `601c99072da8629dfd0af81c6d2a8b5972763e86503c93bdcd4bf29affa0f7fb`。
+- [正式发布 51109865135](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51109865135) 首次运行于 16:28:56 至 16:30:34 UTC，用时 98 秒。直接提升 `sha256:529f54270cf0f520ba11ae89762d510df4d91e5ad22e8fd33e87bfcd261fdde8`，未重建。Docker Hub、阿里云 ACR、GHCR 的 `0.8.7` 和 `latest` 六个引用独立回读一致。核对 OCI 版本、提交和构建时间，正式镜像回拉的 `/health`、`/api/version` 冒烟通过，清理未报告异常。本机未启动游戏容器或挂载用户数据。
+- 正文和四个脚本均已回读，下载内容与候选提交和 Release 文件摘要一致。GitHub 的 Latest 入口继续为旧面板保留 v0.7.3。按稳定版列表选出的 v0.8.7 包含四条更新、三条提醒，其中两条要求确认。
+- 公开文档提交 `4e336c2daa401bffae852935bb426cf917dcef80` 的 [Pages 51112054571](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51112054571) 和[兼容检查 51112054570](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51112054570) 均通过。正式站独立发布后首轮命中旧缓存，随后以原地址确认两站首条均为 v0.8.7。详见[门户记录](11-docs-portal.md)。
+
 ## 2026-12-22 官网核对与 v0.8.6 正式域名补发
 
 [正式官网](https://anxipanel.cc.cd/changelog) 与 [GitHub Pages](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 使用独立文档。主线 `website/` 的推送只会将文档部署到 GitHub Pages。Cloudflare Worker `anxipanel-feedback` 同时提供正式站、反馈中心和 QQ 回调。v0.8.6 首次发布时只验收了 Pages，正式站保留了 v0.8.5 副本。旧版升级页在边缘缓存未命中时也返回旧正文。
@@ -15,7 +25,7 @@
 以下 PowerShell 7 检查只读取公开日志。把 `$expected` 设为这次已正式发布的版本，另外核对两个站点的首页、安装链接和升级提示。
 
 ```pwsh
-$expected = 'v0.8.6'
+$expected = 'v0.8.7'
 foreach ($url in @('https://anxipanel.cc.cd/changelog', 'https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html')) {
   $page = Invoke-WebRequest -Uri $url -ConnectionTimeoutSeconds 10 -OperationTimeoutSeconds 25
   $first = [regex]::Match($page.Content, '<h2\b[^>]*>([^<]+)').Groups[1].Value.Trim()
@@ -38,7 +48,7 @@ foreach ($url in @('https://anxipanel.cc.cd/changelog', 'https://anxiyizhi.githu
 
 本地浏览器夹具和版本接口测试只覆盖界面与契约。候选容器、真实存档与游戏进程的独立回执按实际结果登记，不沿用 v0.8.6 人工签核。
 
-### v0.8.7 候选验证结果（未发布）
+### v0.8.7 候选验证结果
 
 [候选运行 51065526187](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526187) 首次运行通过，耗时 26 分 11 秒。证明文件核对通过，提交 `35bc552c023f46a94d911deb777a5ad34b5a89ba`，构建时间 `2026-12-22T13:08:56Z`，候选镜像摘要 `sha256:529f54270cf0f520ba11ae89762d510df4d91e5ad22e8fd33e87bfcd261fdde8`。
 

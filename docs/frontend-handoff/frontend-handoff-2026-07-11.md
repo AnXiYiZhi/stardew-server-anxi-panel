@@ -1,3 +1,10 @@
+## 2026-12-22 v0.8.7 发布接手
+
+- [候选 51065526187](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526187) 用时 26 分 11 秒，[正式提升 51109865135](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51109865135) 用时 98 秒。提交 `35bc552c023f` 的 `sha256:529f54270cf0f520ba11ae89762d510df4d91e5ad22e8fd33e87bfcd261fdde8` 已在三仓六个引用核对。正式冒烟和清理未报错。
+- 本次执行新装、重启、v0.8.6 Web 升级和不健康目标回滚。运行栈清单及迁移边界未变，跳过远程制品复查与更早版本升级。人工签核保留了 26 项缺少独立回执的记录，详见[发布记录](../09-image-build.md)。
+- 前端回归、生产构建与官网构建通过。六种视口的交互检查使用模拟接口。线上[发布说明](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.7)保留升级门槛和三条提醒。请分别核对面板和游戏组件，看到「目标 Control 0.3.10」时仍需查看各个世界实际加载的版本。
+- [正式站](https://anxipanel.cc.cd/changelog)和 [Pages](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 已分别上线。版本历史链接及问答的验收方法见[门户记录](../11-docs-portal.md)。
+
 ## 2026-12-22 更新中心简化接手
 
 - `UpdateDetailsDialog.tsx`、`update-center-state.ts` 和 `FullStackUpgradePanel.tsx` 显示面板版本、游戏组件目标、受影响世界与当前步骤。`UpdateRecords.tsx` 收起更新说明和诊断。主操作随阶段切换，已授权恢复优先。游戏库、桌面和移动端概览同步区分待检查、待确认和待恢复。
