@@ -37,6 +37,7 @@
 - 前端功能：更新 `docs/03-frontend.md`、最新前端接手文档，并在 `docs/08-future-roadmap.md` 标记状态变化。
 - 跨端接口或联调：更新 `docs/06-integration.md`。
 - 镜像、部署、发布流程：更新 `docs/09-image-build.md`。
+- 官网有两个部署目标。`website/` 推送后自动部署 GitHub Pages。用户访问的 `https://anxipanel.cc.cd/changelog` 由独立 Cloudflare Worker 提供，更新说明需同步至该站的文档副本。按 `docs/09-image-build.md` 的官网核对步骤分别验收两个地址，记录各自结果。
 - 后期暂缓事项：更新 `docs/07-later-optimizations.md`。
 
 接手文档至少记录：改了什么、影响哪些接口/文件、如何验证、下一步注意事项。不要只更新 README；README 面向使用者，接手文档面向下一位维护者。

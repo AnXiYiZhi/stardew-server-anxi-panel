@@ -23,6 +23,7 @@
 
   最近复发（2026-11-16，Windows pwsh7，远程安装只读排查）。本地缺少 `v0.8.1` tag，`git grep` 退出 128。用发布记录核验的完整提交执行 `git rev-parse --verify --quiet '<commit>^{commit}'` 后，读取同一历史源码成功。已在 `AGENTS.md` 增加引用预检，适用于查阅和比较历史源码。
   最近复发（2026-12-22，Windows pwsh7，菜单停表回归）。本机未抓取 `v0.8.5`，直接解析 `v0.8.5^{}` 报未知 revision（Git 128）。先用 `git tag --list` 与 `git ls-remote --tags origin 'refs/tags/v0.8.5*'` 核对远端 annotated tag 和 peeled commit，再用 `git rev-parse --verify --quiet '<完整提交>^{commit}'` 核对本地对象后读取 Control 0.3.9。历史夹具同样先验证精确提交，不能根据发布版本推断本地 tag 已存在。
+  同日补充（官网同步）。PowerShell 7 用 `git diff v0.8.5..HEAD` 仍因本地缺失旧标签退出 128。查看 `git log -- website/docs` 后按正式说明提交之前的文档基线 `003a17c552b8` 做三方合并。比较独立站点时先按 AGENTS.md 核验两端提交，使用实际共同文档基线。
 - Windows pwsh7/Docker Desktop。0.8.3 只读 Steam 游戏夹具导出首轮比较了清单的大写 MD5 与 Python `hexdigest()` 的小写输出，核验退出 1。对照生产校验契约统一为小写，保留首轮产物并仅重导同一固定清单，复核全部游戏文件和 SDK，原测试卷保持只读。适用于从 Steam 构建清单生成的夹具校验。
 - Windows pwsh7/DinD。0.8.3 冷安装在任务终态后查 Docker 历史 start 事件返回空，夹具又误将坏备份文件路径当成 `/api/jobs` 摘要字段。读取同一已受理 job 的阶段日志，结合实际卷内哈希、stamp 和安装标记核对冷安装与拒绝位置。安装阶段应以同一任务日志及文件结果交叉验证，原安装请求未重放。
 - Windows Codex Shell。将已归档的 0.8.3 夹具按计算后的 `Remove-Item` 目标清理时，命令在启动前被策略拒绝。以归档和工作副本 SHA256 相等的六个确切文件路径执行 `apply_patch` 删除，保留归档。精确文件清理优先提交字面路径，遇启动拦截先核对是否实际执行。
@@ -31,6 +32,7 @@
 - Windows Python 3.12。验收测试加了 `scripts` 包导入后，`unittest discover` 通过，直接执行 `python scripts/tests/test_candidate_acceptance.py` 则在导入阶段退出 1。测试按自身路径定位仓库根，在直接执行和发现两种入口都通过同一个包导入。修改测试的导入方式时应复核既有两种入口。
 - Windows pwsh7。对官网日志做 GitHub Release 盘点时，直接用 `@(Invoke-RestMethod ...)` 接收顶层数组，分页把一整页当成一条，错误投影为 0 个正式版本。读取 HTTP 内容后使用 `ConvertFrom-Json -NoEnumerate -AsHashtable` 保留页内数组，再逐项展开并校验总数和最新 tag，实际为 81 个。适用于 GitHub 分页返回顶层数组的端点。
 - 官网读取工具对 GitHub Pages 返回不可访问时，先从 GitHub Pages API 确认正式 URL，再用有界 HTTPS 读回首页和更新日志。直接请求均为 200，旧线上内容可核对。网页工具返回不可访问时，站点状态以实际公开 URL 的 HTTP 回执为准。
+  最近补充（2026-12-22，Windows pwsh 7，官网发布）。网页工具未能读取正式域名，有界 HTTPS GET 确认 Cloudflare 未命中缓存的升级页仍属旧构建。GitHub Pages 与正式站独立。默认 cf 配置仅有 DNS 范围，项目配置的 whoami 退出 0 但 authenticated 为 false，列项目也曾因账号发现失败退出 1。CLI 结果可能夹有代理告警、分页统计与终端色码，直接按 JSON 解码失败。先去除提示并验证结构和身份。npm 有 Wrangler 包缓存但缺元数据，纯离线解析报 ENOTCACHED。用已锁定的本地 Wrangler 或指定同版从官方源补全元数据，按文档以现有 OAuth 会话在进程内核对账号与域名，再预演和发布。禁止打印、落盘或持久化凭据。详见 docs/09-image-build.md。
 
 ## 2026-10-27 正式发布工具记录
 
@@ -313,6 +315,7 @@
 - Python变更输入审计：`git ls-files --others -z` 无未跟踪文件时返回空字节；直接strip/split得到单个空字符串，路径检查误把仓库根当缺失文件并在git add前退出1。改为分割后过滤空值，空清单是合法状态；仅复跑该审计，未重复已通过的产品门禁。预防：解析NUL分隔命令输出同时覆盖0/1/多条情况，不能把空输出视为含空路径的清单。补记时旧顶部上下文已有协作增量，首hunk未匹配；先读取当前9行后改用唯一章节锚点，未继续执行尚未成功的下游命令。
 - 复用候选补丁补充：为fresh门禁添加条件包裹时，两次长hunk手工省略原空行导致apply_patch拒绝；首轮零修改，第二轮仅前两份独立补丁成功，后续fresh补丁未执行。先读取当前精确范围，改成唯一首尾边界的短hunk，逐项检查实际diff与PowerShell/Bash语法；禁止把编排中前项成功当作全部成功。主代理已获通知将“结构包裹使用唯一边界短hunk，不手抄长段空行”提升到AGENTS预防规则。 最近复发（2026-10-27冷恢复）：输出字段补丁用了旧v1上下文，apply_patch原子拒绝且两文件均未变；按当前v2尾段重新定位后才修改。沿用唯一短锚点，不在旧载荷上局部续写。
   最近补充（2026-12-22，Windows pwsh 7 与 functions.exec）。源码清单的内联正则未闭合，编排报 SyntaxError，未调用 Shell。改用独立最小骨架和已核对的路径匹配条件。同一 Go 文件相邻修改各带三行上下文，其中一行重复，apply_patch 校验拒绝。确认文件未改后将相邻片段合并，并在生成时扣除前段用过的上下文，再分别核验命中点。迁移脚本编辑期间 bash -n 发现遗漏 fi，补齐后语法检查与夹具通过。多段补丁和嵌套条件都应先验证边界，再启动后续测试。
+  同日补充（Windows pwsh 7 / 官网同步）。只读探针引用 `$HOME` 命中编排保留名保护，改用 `$env:USERPROFILE`。JS `replace` 的替换文本中正则末尾美元符紧跟单引号，被展开为匹配后的原文，PowerShell 在解析阶段退出 1。重建完整脚本，动态替换改用函数返回。三方合并的文件名与起止行混用数组下标，范围守卫及整数转换各退出 1。明确拆出文件名、起行、终行再核对双边标记，修正前工作副本未写入。处理多文件时先复核每一项身份和预期范围。
 
 - PowerShell发布输入审计：把原生命令和退出码判断串在 `[bool](git ...; $LASTEXITCODE -eq 0)` 中导致 ParserError/Missing closing ')'，解析阶段零执行。立即用已验证最小exec骨架核对状态，随后把审计改为外部Python脚本，独立执行git并保存returncode；235个已确认输入的BOM/混合换行和独立目录ignore检查通过。预防：类型转换圆括号仅放表达式，原生命令/退出码先独立保存；复杂只读审计写任务脚本，不在属性值中压缩语句序列。 最近复发/补充（2026-10-27）：只读换行探针把语句式foreach直接接管道而ParserError，零读取/写入后以完整ForEach-Object骨架替换。冷恢复包装器另遇终止异常但LASTEXITCODE为null；统一ErrorAction Stop、try/catch及明确exit 1，null不是native成功。此类包装器检查必须覆盖PowerShell异常与native退出两条路径。
 

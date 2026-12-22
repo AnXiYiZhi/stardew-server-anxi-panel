@@ -1,5 +1,30 @@
 # Junimo 更新替换交接 2026年10月15日
 
+## 2026-12-22 官网核对与 v0.8.6 正式域名补发
+
+[正式官网](https://anxipanel.cc.cd/changelog) 与 [GitHub Pages](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 使用独立文档。主线 `website/` 的推送只会将文档部署到 GitHub Pages。Cloudflare Worker `anxipanel-feedback` 同时提供正式站、反馈中心和 QQ 回调。v0.8.6 首次发布时只验收了 Pages，正式站保留了 v0.8.5 副本。旧版升级页在边缘缓存未命中时也返回旧正文。
+
+- 同步范围为首页、更新日志、FAQ、部署指南与三个安装示例、升级指南和三份手册。按旧副本对应的 `003a17c552b8` 与 `35bc552c023f` 合并 11 个 Markdown 文件，保留正式站导航、反馈和独立安装说明。正式站此前已移除三段 HTTP 下载说明，本次沿用站点的 HTTPS 下载链接。
+- 独立站 79 个测试通过，构建和预演成功。2026-12-22 14:09:37 UTC，Worker 从 `47df51b8` 切至 `7f76eabd`，100% 流量。发布前后脚本 ETag、处理器、运行参数及绑定名称一致。未更改游戏服务器或正式镜像。
+- 线上检查 11 个文档页面、博客、反馈入口、Markdown、两份问答索引和 `/api/health`，共 17 项 HTTP 200。桌面 1841 和手机 390 宽度的 Chrome 验收均显示 v0.8.6 为首条，目录与正文一致，未出现横向溢出。
+
+### 后续官网更新
+
+按独立项目 `anxipanel-feedback/README.md` 的线上更新步骤维护正式域名。以上次同步的主线文档提交为共同基线，只合并公开文档差异，保留站点独有的反馈、路由和内容。核验现有站点身份和部署配置，测试、构建、预演后再发布。独立站直接使用根路径，GitHub Pages 使用仓库子路径，两份构建产物不可互换。
+
+以下 PowerShell 7 检查只读取公开日志。把 `$expected` 设为这次已正式发布的版本，另外核对两个站点的首页、安装链接和升级提示。
+
+```pwsh
+$expected = 'v0.8.6'
+foreach ($url in @('https://anxipanel.cc.cd/changelog', 'https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html')) {
+  $page = Invoke-WebRequest -Uri $url -ConnectionTimeoutSeconds 10 -OperationTimeoutSeconds 25
+  $first = [regex]::Match($page.Content, '<h2\b[^>]*>([^<]+)').Groups[1].Value.Trim()
+  $release = 'https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/' + $expected
+  if ($first -cne ($expected + '（最新版本）') -or !$page.Content.Contains($release)) { throw ('请核对 ' + $url + ' 的版本和发布链接') }
+  Write-Output ($url + ' ' + $first)
+}
+```
+
 ## 2026-12-22 更新中心变更与候选验证范围
 
 面板主线拆开面板和游戏组件状态，新增 `GET /api/version` 可选的 Control 目标版本。涉及普通面板更新、范围预检、确认、后台核验、错误恢复及官网升级手册。未改变数据库、部署格式、运行栈清单、游戏制品或已有授权协议。上一正式版为 v0.8.6，按版本和路径规则选择自动门禁，未提出新增跨版本迁移边界。
