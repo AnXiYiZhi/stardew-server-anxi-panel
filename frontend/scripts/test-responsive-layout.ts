@@ -689,6 +689,17 @@ assert.match(releaseGates, /npm run test:runtime-player-limit/)
 assert.match(compatibilityWorkflow, /npm run test:runtime-player-limit/)
 assert.match(releaseGates, /npm run test:save-backup-details/)
 assert.match(compatibilityWorkflow, /npm run test:save-backup-details/)
+// The compatibility job installs only application dependencies via npm ci.
+// Browser suites must also receive the same pinned runtime as release gates.
+const browserSetup = 'uses: ./.github/actions/setup-panel-playwright'
+assertInOrder(compatibilityWorkflow, ['actions/setup-node@', browserSetup, 'npm run test:save-restore'], 'compatibility browser prerequisites')
+assertInOrder(releaseCandidateWorkflow, ['actions/setup-node@', browserSetup, 'run: bash scripts/run-release-gates.sh'], 'candidate browser prerequisites')
+assert.match(releaseGates, /npm run test:save-restore\b/)
+const browserAction = readTextFile(new URL('../../.github/actions/setup-panel-playwright/action.yml', import.meta.url))
+assertInOrder(browserAction, ['playwright@', 'install --with-deps chromium', 'PLAYWRIGHT_MODULE=', 'PLAYWRIGHT_CHANNEL=chromium'], 'shared browser runtime')
+const testScripts = JSON.parse(readTextFile(new URL('../package.json', import.meta.url))).scripts
+assert.equal(testScripts['test:save-restore'], 'node scripts/test-save-restore.mjs')
+assert.doesNotMatch(testScripts['test:save-backup-details'], /test-save-restore|playwright/)
 assert.match(releaseCandidateScript, /assert_frontend_contract_from_container/)
 assert.match(releaseCandidateScript, /ServerRuntimeSettingsDialog/)
 assert.match(releaseCandidateScript, /FarmhouseStack（兼容已有配置）/)

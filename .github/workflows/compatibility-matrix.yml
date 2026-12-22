@@ -8,6 +8,7 @@ on:
       - "browser-extensions/**"
       - "scripts/compatibility_matrix.py"
       - "scripts/tests/test_compatibility_matrix.py"
+      - ".github/actions/setup-panel-playwright/action.yml"
       - ".github/workflows/compatibility-matrix.yml"
   push:
     branches: [main]
@@ -40,6 +41,8 @@ jobs:
       - name: Backend tests
         working-directory: backend
         run: go test ./...
+      - name: Install pinned browser regression runtime
+        uses: ./.github/actions/setup-panel-playwright
       - name: Frontend tests and build
         working-directory: frontend
         run: |
@@ -64,6 +67,7 @@ jobs:
           npm run test:farm-catalog
           npm run test:save-import
           npm run test:save-backup-details
+          npm run test:save-restore
           npm run test:mod-list
           npm run test:responsive-layout
           npm run test:read-requests

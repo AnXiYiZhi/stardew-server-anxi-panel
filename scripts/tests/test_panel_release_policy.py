@@ -29,6 +29,7 @@ class ReleasePolicyTests(unittest.TestCase):
 
         self.assertTrue(triggers("frontend/src/api.ts"))
         self.assertTrue(triggers("frontend/scripts/precompress.mjs"))
+        self.assertTrue(triggers(".github/actions/setup-panel-playwright/action.yml"))
         self.assertFalse(triggers("frontend/scripts/test-panel-recovery.mjs"))
 
     def test_version_order_ignores_latest_pointer(self):

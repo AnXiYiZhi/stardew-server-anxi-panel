@@ -1,0 +1,13 @@
+name: Set up Panel browser tests
+description: Install the pinned Playwright and Chromium runtime outside the application dependencies.
+runs:
+  using: composite
+  steps:
+    - name: Install Playwright and Chromium
+      shell: bash
+      run: |
+        set -euo pipefail
+        npm install --prefix "$RUNNER_TEMP/panel-playwright" --no-save --package-lock=false playwright@1.62.1
+        node "$RUNNER_TEMP/panel-playwright/node_modules/playwright/cli.js" install --with-deps chromium
+        echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/panel-playwright/node_modules/playwright" >>"$GITHUB_ENV"
+        echo 'PLAYWRIGHT_CHANNEL=chromium' >>"$GITHUB_ENV"

@@ -2,8 +2,8 @@
 
 - `PanelUpdateProvider.tsx`、`panel-update-machine.ts` 与 `api.ts` 绑定本次升级身份，未收到响应时不采信上一次终态。预检 GET 失败后有限重试，手动“重新检查”也只读状态。回归入口是 `npm --prefix frontend run test:upgrade-entry`，其中 `test-panel-recovery.mjs` 使用 Chrome 和模拟接口覆盖请求断线、陈旧记录、503、自恢复与手动继续。
 - `ModsPage.tsx` 以世界区分会话记录，后台与页面桥接核对来源、世界和标签页。0.1.9 以前的扩展必须重新下载并加载。切换世界后不要把旧捕获投给新面板。执行 `test:nexus-extension-idempotency` 复核双标签、切换、重试和重复捕获。
-- `useSaveRestore.ts`、`useSaveBackups.ts`、`useStardewDashboardData.ts` 负责回档提交、明确世界、任务 ID 和终态。桌面 `SavesSection` 与 `MobileSavesPage` 共用该流程。用 `test:save-backup-details` 覆盖运行、停服覆盖冲突和列表遗漏，包含补读失败终态及 404。后续改弹窗要保持恢复文件和活动存档选择分离。
-- `JobsLogsPage.tsx`、`core/job-list.ts` 处理历史分页与在途任务，游戏库和安装页按实例查询。计划维护两端共用同刻校验。26 组前端回归在 Windows + Chrome 通过，测试服务端口全部释放。浏览器夹具使用模拟数据，未对外部 Nexus 账号操作。
+- `useSaveRestore.ts`、`useSaveBackups.ts`、`useStardewDashboardData.ts` 负责回档提交、明确世界、任务 ID 和终态。桌面 `SavesSection` 与 `MobileSavesPage` 共用该流程。用 `test:save-backup-details` 单测详情展示，用 `test:save-restore` 覆盖运行、停服覆盖冲突和列表遗漏，包含补读失败终态及 404。后续改弹窗要保持恢复文件和活动存档选择分离。
+- `JobsLogsPage.tsx`、`core/job-list.ts` 处理历史分页与在途任务，游戏库和安装页按实例查询。计划维护两端共用同刻校验。原有 26 组前端回归在 Windows + Chrome 通过，回档测试拆出后共 27 个入口。两条 CI 共用 `setup-panel-playwright`，先安装固定版本浏览器依赖，再运行 `test:save-restore`。宿主机手工运行需提供 `PLAYWRIGHT_MODULE` 与可用的浏览器通道。浏览器夹具使用模拟数据，未对外部 Nexus 账号操作。
 
 ## 2026-12-20 教程博客接手
 

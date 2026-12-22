@@ -540,6 +540,7 @@
 - 全局减负图像 QA 补充：宿主 Python 版本探针通过但没有 Pillow，改用 `load_workspace_dependencies` 返回的精确 bundled Python；其默认 GBK 读取 UTF-8 中文 JSON 又报 UnicodeDecodeError，改为所有 `read_text(encoding='utf8')` 并设置 `PYTHONIOENCODING=utf-8`。预防：解释器版本、依赖可用性和文本编码分别确认；UTF-8 文件 I/O 要显式编码，不能仅固定 stdout。已补入 AGENTS.md。
 
   最近复发/补充（2026-11-04，Windows Node 22/Chrome QA）：`require.resolve('playwright')` 在项目依赖中报 MODULE_NOT_FOUND/退出 1，尚未启动浏览器。通过 `load_workspace_dependencies` 取得 bundled 模块的精确路径，设置任务进程级 `PLAYWRIGHT_MODULE` 后验证通过，未安装全局包。解释器和模块分别探针，沿用既有依赖前置规则；适用于项目未声明 Playwright 的宿主 QA。
+  最近复发/补充（2026-12-22，GitHub Actions Ubuntu / Node 24）。兼容矩阵把浏览器回档脚本串到普通单元测试，`npm ci` 仅安装应用包，`require('playwright')` 报 MODULE_NOT_FOUND，退出 1。已拆分 `test:save-restore` 与 `test:save-backup-details`，两条工作流共用固定版本的浏览器安装步骤并向后续步骤导出模块路径和通道。`test:responsive-layout` 校验两处调用顺序。新增浏览器用例时逐个核对运行它的工作流，不能仅验证本机或候选环境。
 
   最近复发/补充（2026-11-05，C13 只读浏览器）：Windows 找到多个 `node.exe`，直接把 Source 数组当一个命令产生非终止错误，改用已验单个路径和 fail-fast，先验版本与脚本。Chrome 在 `browserContext.newPage` 提前退出，未导航，原任务 PID/profile 已核无残留，原因未定。用同受管 Chrome 实际空白截图验证窄启动参数 `disable-gpu` 和 `renderer-process-limit=1` 后，在独立仅 GET 会话验六视图、零写与页面错误，未停其它 Chrome。
 - 注册全屏验收补充：CUA 的只读 evaluate 不提供完整浏览器全局，访问 screen.width 报 TypeError；改用 document.documentElement.clientWidth/clientHeight 核对实际视口。新建隐藏标签初始为 1280×720，未继承此前 1920×1080 覆盖，首次截图对照因此尺寸不一致；显式重设并读取两页尺寸后才比较几何与样式。预防：只使用已确认的 DOM 能力，新标签逐页核对实际尺寸；viewport reset 后也读取实际页面状态，不凭调用成功推断显示尺寸。

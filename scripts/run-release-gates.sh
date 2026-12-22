@@ -161,6 +161,7 @@ echo "release gates: frontend regression and production build"
   npm run test:farm-catalog
   npm run test:save-import
   npm run test:save-backup-details
+  npm run test:save-restore
   npm run test:mod-list
   npm run test:responsive-layout
   npm run test:read-requests
