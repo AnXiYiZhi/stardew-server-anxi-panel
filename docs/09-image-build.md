@@ -13,6 +13,14 @@
 
 本地浏览器夹具和版本接口测试只覆盖界面与契约。候选容器、真实存档与游戏进程的独立回执按实际结果登记，不沿用 v0.8.6 人工签核。
 
+### v0.8.7 候选验证结果（未发布）
+
+[候选运行 51065526187](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526187) 首次运行通过，耗时 26 分 11 秒。证明文件核对通过，提交 `35bc552c023f46a94d911deb777a5ad34b5a89ba`，构建时间 `2026-12-22T13:08:56Z`，候选镜像摘要 `sha256:529f54270cf0f520ba11ae89762d510df4d91e5ad22e8fd33e87bfcd261fdde8`。
+
+- [兼容性检查](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526501) 和[官网部署](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526071)通过。候选执行了后端、前端回归和构建、发布脚本、Junimo 真实网络集成与官网构建。清单输入未变，跳过远程制品复核。未触发更早版本的额外升级验证。
+- 全新安装、重启和从 v0.8.6 发起的真实 Web 升级通过。不健康目标触发 `failed_rolled_back/health_check_failed`，旧面板和 SQLite 状态恢复。持久化、Mod、存档导入保护和未知挂载者恢复测试通过。日志记录了测试容器与网络移除，清理步骤未报告失败。
+- [自动发布检查](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51070963102) 缺少独立 Docker 专项回执，跳过创建标签和正式提升。六种视口的本地浏览器验收使用模拟接口，未在真实旧服或联机环境验证 Control 切换。
+
 ## 2026-12-22 v0.8.6 正式发布
 
 [GitHub Release](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.6) 于 11:59:45 UTC 公开，ID 为 `492761289`。[官网更新日志](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 随文档提交 `5ed06050e62d` 上线。版本覆盖本页下方的 Control 0.3.10 与审查整改 01–32 两组变更。
