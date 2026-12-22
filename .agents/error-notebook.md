@@ -52,6 +52,7 @@
   最近复发（2026-11-12，pwsh7 / GitHub CLI）：读取 0.8.3 候选 `43181534350` 的 jobs 接口连续三次遇到 `EOF`（退出 1）。停止重读该入口后，GitHub 连接器返回同一作业正在构建和验证镜像，随后确认候选成功。按工作流查询后续运行也遇到 `EOF`，改用已认证的仓库级 Actions runs 接口按同一完整 commit 筛选，确认自动 tag 作业已完成且打 tag 步骤跳过。后续仓库级 CLI 读回再次遇到 EOF，`git ls-remote` 同时遇到 TLS 握手错误。以同一 commit 和精确 ref 改用 PowerShell 已认证 GitHub REST 请求，凭据只在请求进程内存中，确认 main 一致、tag 与后续发布运行均尚未生成。
 
   同次镜像核对：GitHub Packages versions 查询因当前凭据缺少 `read:packages` 返回 HTTP 403、退出 1。镜像在公开 GHCR，改用内存中的限 pull token 对确切 validation 引用发出 manifest HEAD，HTTP 200，`Docker-Content-Digest` 与候选证明一致。公开镜像的精确 digest 优先从 registry 读取。
+  补充（2026-12-22，Windows / pwsh 7 / Python 3.12）。候选证明本地只读校验将 `scripts.candidate_acceptance.load_json(path)` 的返回值当作字典，字符串索引触发 TypeError，退出 1，尚未触发发布。按 `manual_release_signoff.py` 的调用方式解包 `raw, parsed`，对原始字节核对 SHA256，再从解析对象核对版本、提交与检查项。后续复用脚本函数先核对返回类型及现有调用点，不对重序列化后的 JSON 计算证明摘要。
 
   同次发布封存：`gh workflow run` 的 workflow 元数据 GET 遇 TLS 握手超时，退出 1，未到 POST。先按 exact workflow 和候选 SHA 核对运行数为零，再通过保存的 JSON 对 `/dispatches` 提交一次。接受后仅按同一 run `42208752280` 查询直至成功。请求结果不确定时先核实远端，避免重复 dispatch。
 
@@ -454,6 +455,7 @@
 - 同次 backend-v5 Linux 全量回归（2026-10-15）：直接使用裸 golang:1.25-alpine，真实 FIFO UID 用例拿到 BusyBox timeout，因不支持 --kill-after 退出 1；无 reader 用例还可能被这个错误提前拒绝伪通过。根因是门禁夹具未先探测 GNU timeout/dd/setpriv 契约。修正为 coreutils/util-linux 安装与版本探针落盘后，只重跑两项真实 FIFO 及失败的 dns 子用例；全部通过。DNS 首次在 1100 行 SQLite 日志写入尚未结束时超出既有 15s 观察时限，原断言定点复验 2.43s 通过；未增加超时或修改生产逻辑，保留最初输出，不将该现象推断为已证明的业务故障。正式最终门禁必须使用具备所需 GNU 工具的同一固定环境，不能把本次拼接记录当正式候选证明。
 
 - 同次床位 XML 只读探针（2026-10-15）：临时局部名 `$home` 命中 PowerShell 大小写不敏感的只读 `$HOME`，赋值被拒绝，未写 XML/未停服。改为 `$farmhouseNodes`；此命名已有 AGENTS 禁令，继续保留。最近复发（2026-10-28官网073验收）：外部receipt脚本又将元数据命名为$home，命中只读HOME而拒绝，未生成通过receipt且无站点写动作；改为$websiteHomeMetadata并按实际页面全量通过，既有禁令继续执行。外部check-powershell-reserved-bindings073.ps1仅ParseFile检查目标AST，真实脚本及只读变量正例通过，HOME/CODEX_HOME赋值/param/foreach、scope/解构/类型声明负例精确拒绝，共11例，receipt保留；不能以人工改名替代已要求的预检。任务脚本预检补 AST 拒绝对 HOME/CODEX_HOME 的赋值、参数和 foreach 变量绑定，避免仅靠人工记忆；适用于本轮忽略目录中的 .ps1 夹具，原生内建变量读取不受影响。后续 XML 家具读取误用 `.Item`，实际绑定 XmlNode 索引器而非子节点；改为 SelectSingleNode/ChildNodes/LocalName 明确 XML DOM 契约，不再靠 PowerShell XML 属性推导元素名。两次均仅只读探针失败，没有游戏数据修改。 最近复发（2026-10-27冷恢复）：函数[switch]$Python按PowerShell大小写不敏感规则遮蔽脚本$python解释器路径，两个只读Docker查询成功后native标量守卫拒绝SwitchParameter，尚无import/create。改为$script:pythonExe，函数显式script作用域；从真实Invoke-Local抽取函数做Python/native两分支mock参数转发，确认路径均是string，AST检查不能代替该行为测试。原phase及所有失败/成功receipt保留，续接只接受精确已完成只读证据、无后续写痕迹，再用唯一suffix重读当前归属，不删除intent或重放写。
+- 最近复发（2026-12-22，Windows / pwsh 7.6.9，官网发版核验）。只读 HTML 检查用 `$home` 接收首页正文，撞到大小写不敏感的只读 `$HOME`，退出 1。构建早已完成，改为 `$landingPageHtml` 后仅核对首页，版本、Control 和日志链接均匹配。发版命令发送前增加保留变量名检查，内联探针也要遵守，脚本预检继续检查 AST 中的赋值、参数和循环绑定。
 
 - 同次低 TPS/键盘夹具（2026-10-15）：初次 F9 在 rendering fps=0 时无状态变化；固定 .140 的 KeyboardState_Postfix 明确在渲染关闭时屏蔽所有按键，只在渲染开启时保留 F9/F10。先读 GET /rendering 与固定源码确认前置条件，再继续，未把 VNC 已发送当业务通过。后续 `curl -X POST /rendering?fps=30` 未带 Content-Length，.NET HttpListener 返回 411 且响应对象释放，但游戏线程已实际设置 fps=30；日志与 GET 已核对变化，不重放该写操作。之后测试 POST 统一加 Content-Length: 0（或明确 body），HTTP 失败不能推断未产生副作用。工具原失败日志保留，状态变化只以独立快照/回执判断。
 

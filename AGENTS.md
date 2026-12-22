@@ -88,6 +88,7 @@ GitHub Actions 状态和制品查询优先使用已认证的 `gh api` 或 GitHub
 - Posh-SSH 3.2.7 创建 ShellStream 的终端尺寸固定使用 `-Columns/-Rows`（或已验证的 `-Width/-Height`），禁止使用不存在的 `-TerminalWidth/-TerminalHeight`；模块版本变化或首次使用其它参数时先以 `Get-Command New-SSHShellStream -Syntax` 核对当前契约。
 
 - Windows 上所有 PowerShell 命令使用 PowerShell 7：`pwsh -NoLogo -NoProfile -Command '& { ... }'`，禁止调用 `powershell.exe`。外层使用单引号脚本块，避免父 PowerShell 提前展开 `$变量`；路径操作优先 `-LiteralPath`。调用 `git`、`go`、`npm`、`docker`、`python` 等原生命令后显式检查 `$LASTEXITCODE`。禁止为压缩单行而删除 PowerShell 关键字、cmdlet 与参数之间的空白；`throw 'message'`、`exit $LASTEXITCODE`、`Get-Content -LiteralPath` 必须保持明确分词，不能写成会被解析为新命令名的连写形式。关键清理包装器应设置 fail-fast 或把安全断言拆成可读语句，不能让非终止解析/命令错误被后续成功掩盖。
+- PowerShell 内联探针与脚本都不得把 `$HOME`、`$CODEX_HOME`、`$PID`、`$Host` 等内建或已占用的变量名用作赋值目标、参数或循环变量。名称不区分大小写，首页 HTML 用 `$landingPageHtml`。批量生成命令在发送前检查变量名，任务脚本用 AST 预检绑定。
 - PowerShell 双引号中的变量插值一律写成 `${name}`，不得使用 `$name` 后再连接冒号、连字符、字母、路径片段或 tag；错误分支、日志文本与只读诊断字符串同样适用，防止 `$ref:` 等内容在命令执行前被解析为作用域变量。
 - 通过 `functions.exec` 的 JavaScript 模板字符串承载 PowerShell 或 Bash 时，载荷中禁止出现未转义的反引号或 `${`；它们会先被外层 JavaScript 解析。PowerShell 简单变量输出应让 `$name` 处于明确边界；确需 `${name}`、PowerShell 反引号、Bash 参数展开或字面量 `${` 时，改用普通 JavaScript 字符串、字符码或任务专属脚本，不得继续内联模板载荷。
 - `functions.exec` 编排层一旦出现 JavaScript `SyntaxError` 或 PowerShell parser error，视为零执行并停止在原载荷上局部续写；必须重新复制已验证的最小 `tools.exec_command({ cmd, shell, workdir, yield_time_ms, max_output_tokens })` 骨架，只填入完整命令，发送前逐字段检查不存在自然语言、未完成占位符或无效数组下标。

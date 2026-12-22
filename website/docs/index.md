@@ -1,6 +1,6 @@
 ---
 layout: home
-release: v0.8.5
+release: v0.8.6
 heroInviteCard: true
 heroCommunityCard: true
 
@@ -33,7 +33,7 @@ features:
     link: /handbook/
     linkText: 查看深度文档
   - title: 版本更新日志
-    details: v0.8.5 修复 Junimo .140 下桌面和移动端存档上传入口被误禁用的问题。
+    details: v0.8.6 修复多人开菜单时的暂停与恢复问题，加强存档、备份和升级保护。
     link: /changelog
     linkText: 查看更新日志
   - title: 常见问题
@@ -46,7 +46,7 @@ features:
   <div>
     <span class="home-note-kicker">CURRENT RELEASE</span>
     <strong>{{ $frontmatter.release }}</strong>
-  <p>新装使用 v0.8.5，默认 Junimo .140 与正式 Auth 1.5.0-preview.140-anxi.1。v0.7.2 及更早版本先升到 v0.7.3，再更新面板并检查需要迁移的游戏组。</p>
+    <p>在线玩家全开菜单就暂停时间，任意一人关闭就恢复。主机不计入，玩家无需安装 Mod。升级后请按提示重启游戏服务器，加载 Control 0.3.10。</p>
   </div>
   <a href="./changelog">查看本次更新 <span aria-hidden="true">→</span></a>
 </section>
