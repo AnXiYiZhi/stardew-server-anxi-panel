@@ -57,33 +57,32 @@ export function fullStackConfirmationExpired(op: FullStackUpgradeStatus | null):
 }
 
 export const fullStackPhaseLabel = (phase: string) => ({
-  preparing:'正在下载和预检共享范围',
-  prepared:'预检完成，等待确认',
-  applying:'共享组事务已启动',
-  recovering:'正在恢复本次游戏组事务',
-  verifying_remaining:'正在核对其余组的原运行栈',
-  unchanged:'保持原运行栈，未执行迁移',
-  committed:'共享组已完成持久提交',
-  rolled_back:'共享组已恢复原运行栈',
-  failed_rolled_back:'共享组升级失败并已恢复',
-  awaiting_confirmation:'请确认精确目标和共享世界范围',
-  waiting_panel:'正在更新 Panel',
-  migrating:'正在保存、备份并迁移游戏组',
-  quiescing:'正在保存并逐世界停服',
-  backing_up:'正在完成全部世界的保护备份',
-  preparing_game:'正在准备共享游戏与 patched SMAPI',
-  updating_worlds:'正在替换并验收各世界',
-  restoring_state:'正在恢复原运行选择',
-  rolling_back:'正在整组恢复原运行栈',
-  rollback_failed:'整组恢复需要管理员处理',
-  scope_changed:'范围或目标变化，需要重新确认',
-  succeeded:'Panel 与全部目标游戏组验收完成',
-  failed_safe:'升级未完成，已保留或恢复原游戏组',
-  manual_action:'恢复需要管理员处理',
-  preflight_failed:'预检未通过，原游戏保持',
-  panel_failed_rolled_back:'Panel 更新失败，已恢复旧 Panel',
-}[phase] ?? phase)
-
+  preparing: '正在检查升级范围',
+  prepared: '已检查',
+  applying: '正在升级',
+  recovering: '正在恢复游戏组件',
+  verifying_remaining: '正在核对其余世界',
+  unchanged: '未更改',
+  committed: '升级完成',
+  rolled_back: '已回滚',
+  failed_rolled_back: '升级失败，已恢复',
+  awaiting_confirmation: '等待确认升级范围',
+  waiting_panel: '正在更新面板',
+  migrating: '正在保存、备份并升级游戏组件',
+  quiescing: '正在保存进度并停服',
+  backing_up: '正在备份世界',
+  preparing_game: '正在准备游戏文件与 SMAPI',
+  updating_worlds: '正在更新并验证各世界',
+  restoring_state: '正在恢复原来运行的世界',
+  rolling_back: '正在恢复原游戏组件',
+  rollback_failed: '回滚未完成',
+  scope_changed: '升级范围已变化',
+  succeeded: '升级完成',
+  failed_safe: '升级未完成，已保留或恢复原组件',
+  manual_action: '需要管理员恢复',
+  preflight_failed: '检查未通过，未更改游戏',
+  panel_failed_rolled_back: '面板更新失败，已恢复旧版本',
+}[phase] ?? '正在核对进度')
 export function projectFullStackApply(base: PanelUpdateApplyStatus | null, op: FullStackUpgradeStatus | null, currentVersion: string): PanelUpdateApplyStatus | null {
   op = selectCurrentFullStackUpgrade(base, op, currentVersion)
   if (op && currentRuntimeCheckComplete(op, currentVersion) && base?.phase === 'succeeded' && base.toVersion.replace(/^[vV]/, '') === op.panel.version.replace(/^[vV]/, '')) {
@@ -95,9 +94,15 @@ export function projectFullStackApply(base: PanelUpdateApplyStatus | null, op: F
     return { ...base, fullStack: { phase: 'not_needed', progress: 100, runtimeRequired: false, result } }
   }
   if (!op?.authorizedAt) return base
-  const matching = base && (explicitlyLinkedApply(base, op) || op.continuation && base.toVersion.replace(/^v/,'') === op.panel.version)
+  const targetLoaded = op.panel.version.replace(/^[vV]/, '') === currentVersion.replace(/^[vV]/, '')
+  const matching = base && (explicitlyLinkedApply(base, op) || op.continuation
+    && base.toVersion.replace(/^[vV]/, '') === op.panel.version.replace(/^[vV]/, ''))
+  // Older receipts may omit panelUpdateId. A finished operation on the loaded
+  // target must not invent an active Panel check and hide the next release.
+  const observedPhase: PanelUpdateApplyStatus['phase'] = op.phase === 'panel_failed_rolled_back' ? 'failed_rolled_back'
+    : op.continuation || targetLoaded && (fullStackTerminal(op.phase) || op.phase === 'scope_changed') ? 'succeeded' : 'checking'
   const panel = matching ? base : {
-    updateId:op.panelUpdateId || op.operationId,phase:op.continuation ? 'succeeded' as const : 'checking' as const,
+    updateId:op.panelUpdateId || op.operationId,phase:observedPhase,
     progress:0,fromVersion:currentVersion,toVersion:op.panel.version,originalImage:'',originalDigest:'',
     selectedImage:op.panel.imageId,selectedDigest:op.panel.imageId,errorCode:'',error:'',result:'',
     logs:[],startedAt:op.createdAt,updatedAt:op.createdAt,finishedAt:null,

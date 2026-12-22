@@ -831,6 +831,8 @@ export interface VersionInfo {
     targetPanelVersion?: string
     serverVersion: string
     authVersion: string
+    /** Target supplied by the running Panel, not a per-world observation. */
+    controlVersion?: string
   }
 }
 
@@ -962,8 +964,8 @@ export function runPanelUpdateDryRun(targetVersion: string) {
   })
 }
 
-export function getPanelUpdateApplyStatus() {
-  return request<PanelUpdateApplyStatus>('/api/system/update/apply')
+export function getPanelUpdateApplyStatus(signal?: AbortSignal) {
+  return request<PanelUpdateApplyStatus>('/api/system/update/apply', { signal })
 }
 
 export function applyPanelUpdate(noticeDigest?: string, targetVersion?: string, requestId?: string) {

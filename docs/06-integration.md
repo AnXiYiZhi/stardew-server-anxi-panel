@@ -1,3 +1,10 @@
+## 2026-12-22 更新中心联调
+
+- `GET /api/version` 的 `runtimeUpgrade.controlVersion` 是当前面板的内置目标。未知补丁先走面板更新，不展示旧面板的 Control 作为新补丁目标。已生成范围时使用 `GET /api/system/update/full-stack` 返回的精确目标。旧服务端无字段时不猜测版本。
+- `GET /api/system/update/apply` 显示面板成功、`legacy_full_stack_confirmation_required` 时，管理员打开窗口后对同一 `updateId` 和镜像做有界只读查询。`not_needed` 必须符合现有核验约束。不同操作、镜像不符、未完成的恢复和新预检均不得被历史成功遮挡。关闭窗口或取得结果后停止此次跟进。
+- 用「检查升级范围」获取计划，确认仍需原管理员、本次 `operationId` 与 `planSha256` 和有效的 `noticeDigest`。`full_stack_scope_changed` 要取消旧准备后重查。环境检查读取失败时「刷新状态」不会重复发起预检。核对真实切换时记录原来运行的世界，检查重启后实际加载版本，原来停止的世界只在下次启动后核对。
+- `test:upgrade-entry` 含真实 React 更新入口和模拟 HTTP 恢复用例，覆盖其他回执、延迟核验、同一计划的准备和确认、读取失败。另用 `test:full-stack-lifecycle` 覆盖授权身份、过期、范围变化及恢复。
+
 ## 2026-12-22 全员菜单停表联调
 
 - `GET /api/instances/{id}/state` 的 `statusSource.hostControl` 新增 `menuClockPauseAvailable` 和 `menuClockPaused`，分别表示本次进程已安装时钟补丁、最近一次采样的游戏帧因全员菜单跳过时钟推进。旧版无字段时均按 `false` 处理。已有的 `paused` 和 `pauseReason` 仍表示全局暂停及兼容层原因。

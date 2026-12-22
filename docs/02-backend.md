@@ -1,3 +1,10 @@
+## 2026-12-22 更新中心的 Control 目标版本
+
+- `GET /api/version` 返回可选的 `runtimeUpgrade.controlVersion`。`config.RuntimeUpgradePolicyForManifest` 从内置清单读取 `Control.Version`。字段只描述该面板携带的目标。已安装文件或运行进程的版本仍按各世界的实际检查结果判断。
+- 以 v0.8.6 为例，已安装且需要变更的 .140 游戏组在 `StartRequiredRuntimeUpdate` 留下 `shared_group_confirmation_required`。面板重启不会替管理员停服或覆盖旧 Control。由原管理员确认本次范围后，原流程负责保存、停服、备份、切换和验收。原来停止的世界保持停止。
+- 不改变升级动作、权限、数据库或镜像解析。`internal/web/runtime_upgrade_policy_test.go` 比对公开值与内置清单，禁止把某个版本号写死在接口或前端。
+
+
 ## 2026-12-22 审查整改 01–28、30、32 的后端契约
 
 - `internal/updater` 将拉取前的在线备份保留到切换。核对镜像后写入切换状态，阻止新写请求。已受理的 HTTP 写入和 `jobs.Manager` 任务持有共享锁直到请求结束或任务写完终态。等待上限为两分钟，超过上限取消停机。独立检查旧容器已停止后执行 SQLite `VACUUM INTO` 和完整性校验，包含已提交的 WAL。新 Panel 通过健康、版本与实际镜像 ID 验收前继续拒绝写入。

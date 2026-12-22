@@ -307,7 +307,7 @@ export function MobileHomePage({ user, instanceState, dashboardData, onUseDeskto
   const pendingAuthPlayers = (dashboardData.players?.players ?? []).filter(
     (player) => player.status === 'online' && player.isAuthenticated === false,
   )
-  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, dashboardData.versionInfo)
+  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, dashboardData.versionInfo, dashboardData)
   const currentPanelVersion = updateSurface.currentVersion || '—'
 
   // 和桌面 OverviewPage.tsx 的 renderLifecycleButtons() 同一套状态分支：未运行时只显示

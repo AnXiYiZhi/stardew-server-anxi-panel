@@ -13,11 +13,19 @@ const entry = [
   "import {createRoot} from 'react-dom/client'",
   "import {useFullStackUpgrade} from '/src/games/stardew/useFullStackUpgrade.ts'",
   "import {projectFullStackApply} from '/src/games/stardew/full-stack-state.ts'",
-  "import {FullStackUpgradePanel} from '/src/games/stardew/FullStackUpgradePanel.tsx'",
+  "import {UpdateDetailsDialog} from '/src/games/stardew/UpdateDetailsDialog.tsx'",
   "import {FixtureProvider} from '/fixture-context'",
   "import {markSessionAuthenticated} from '/src/auth-session-events.ts'",
-  "import '/src/games/stardew/UpdateDetailsDialog.css'",
-  "function App(){const [admin,setAdmin]=useState(window.fixture.admin),[user,setUser]=useState(41),[on,setOn]=useState(true);const data=useFullStackUpgrade(user,admin,()=>{},v=>window.fixture.offline=v,()=>window.fixture.finished++);window.fixture.confirm=data.confirmFullStack;window.fixture.recover=data.recoverFullStack;window.fixture.prepare=data.prepareFullStack;window.fixture.logout=()=>{markSessionAuthenticated();setUser(42);setAdmin(false)};window.fixture.unmount=()=>setOn(false);const projected=projectFullStackApply(null,data.fullStackUpgrade,'0.7.3');return on?React.createElement(FixtureProvider,{value:{...data,versionInfo:{version:'0.7.3',runtimeUpgrade:{requiresScopeConfirmation:true,serverVersion:'1.5.0-preview.140',authVersion:'1.5.0-anxi.3'}},updateStatus:{updateAvailable:false}}},React.createElement('output',null,JSON.stringify({status:data.fullStackUpgrade,projected})),admin?React.createElement(FullStackUpgradePanel):null):React.createElement('output',null,'unmounted')}",
+  "const noop=()=>{}",
+  "function App(){",
+  "  const [admin,setAdmin]=useState(window.fixture.admin),[user,setUser]=useState(41),[on,setOn]=useState(true)",
+  "  const data=useFullStackUpgrade(user,admin,noop,v=>window.fixture.offline=v,()=>window.fixture.finished++)",
+  "  Object.assign(window.fixture,{confirm:data.confirmFullStack,recover:data.recoverFullStack,prepare:data.prepareFullStack,cancel:data.cancelFullStack,logout:()=>{markSessionAuthenticated();setUser(42);setAdmin(false)},unmount:()=>setOn(false)})",
+  "  const projected=projectFullStackApply(null,data.fullStackUpgrade,'0.7.3')",
+  "  const value={...data,updateApply:projected,panelApplyRecord:null,closeUpdateDialog:noop,versionInfo:{version:'0.7.3',runtimeUpgrade:{requiresScopeConfirmation:true,serverVersion:'1.5.0-preview.140',authVersion:'1.5.0-anxi.3'}},updateStatus:{checkStatus:'ok',currentVersion:'0.7.3',updateAvailable:false}}",
+  "  if(!on)return React.createElement('output',null,'unmounted')",
+  "  return React.createElement(FixtureProvider,{value},React.createElement('output',null,JSON.stringify({status:data.fullStackUpgrade,projected})),admin?React.createElement(UpdateDetailsDialog,{user:{id:user,role:'admin'}}):null)",
+  "}",
   "createRoot(document.getElementById('root')).render(React.createElement(StrictMode,null,React.createElement(App)))",
 ].join('\n')
 const contextModule = "import{createContext,useContext}from'react';const C=createContext(null);export const FixtureProvider=C.Provider;export const usePanelUpdate=()=>useContext(C)"
@@ -25,7 +33,7 @@ const server = await createServer({
   root:fileURLToPath(new URL('..',import.meta.url)),configFile:false,logLevel:'error',server:{host:'127.0.0.1',port:await fixturePort(),strictPort:true},
   plugins:[{name:'full-stack-lifecycle',enforce:'pre',resolveId(id,importer){
     if(id==='/fixture.tsx')return '\0full-stack-entry.tsx'
-    if(id==='/fixture-context'||id==='./PanelUpdateProvider'&&importer?.includes('FullStackUpgradePanel'))return '\0full-stack-context'
+    if(id==='/fixture-context'||id==='./PanelUpdateProvider'&&importer?.includes('UpdateDetailsDialog'))return '\0full-stack-context'
   },load(id){if(id==='\0full-stack-entry.tsx')return entry;if(id==='\0full-stack-context')return contextModule},configureServer(s){s.middlewares.use((req,res,next)=>{
     if(req.url!=='/full-stack-test')return next()
     res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>Full stack lifecycle</title><style>output{display:none}body{margin:0}</style><div id="root"></div><script type="module" src="/fixture.tsx"></script>')
@@ -42,13 +50,14 @@ const plan=()=>({operationId:'stack_'+'a'.repeat(32),planSha256:'b'.repeat(64),a
 const read=page=>page.locator('output').textContent().then(JSON.parse)
 async function until(page,condition){const deadline=Date.now()+5000;while(!condition()){assert.ok(Date.now()<deadline,'bounded request readiness');await page.waitForTimeout(20)}}
 try{
-  for(const scenario of ['explicit duplicate confirmation','stale GET after confirmation','logout during POST','ordinary user','interrupted reconnect','manual recovery','scope invalidation','preflight failure','historical success','expired confirmation desktop','expired confirmation mobile','expires while open','server expiry with client clock behind','authorized past expiry','client clock ahead valid','legacy API valid with client clock ahead','legacy API expiry result']){
+  for(const scenario of ['rejected scope remains invalid','different plan identity','different administrator','explicit duplicate confirmation','stale GET after confirmation','logout during POST','ordinary user','interrupted reconnect','manual recovery','scope invalidation','preflight failure','historical success','expired confirmation desktop','expired confirmation mobile','expires while open','server expiry with client clock behind','authorized past expiry','client clock ahead valid','legacy API valid with client clock ahead','legacy API expiry result']){
     const expiryScenario=scenario.startsWith('expired confirmation')||scenario==='expires while open'||scenario==='server expiry with client clock behind'
     const context=await browser.newContext({viewport:{width:scenario==='expired confirmation desktop'?1440:390,height:844}})
     const page=await context.newPage(),errors=[],posts=[],consoleProblems=[]
     let status=plan(),gets=0,offline=false,releaseGet,releasePost
     let holdNextGet=false
     const getGate=new Promise(resolve=>{releaseGet=resolve}),postGate=new Promise(resolve=>{releasePost=resolve})
+    if(scenario==='different administrator')status.actorId=42
     if(scenario==='interrupted reconnect'||scenario==='manual recovery'||scenario==='scope invalidation')status.authorizedAt='2026-10-16T00:01:00Z'
     if(scenario==='interrupted reconnect')status.phase='migrating'
     if(scenario==='manual recovery')status.phase='manual_action'
@@ -89,6 +98,10 @@ try{
         }else{
           const body=request.postDataJSON();posts.push(body)
           if(body.action==='confirm'){
+            if(scenario==='rejected scope remains invalid'){
+              await route.fulfill({status:409,json:{error:{code:'full_stack_scope_changed',message:'预检后活动存档已变化，请重新预检确认。'}}})
+              return
+            }
             if(scenario==='legacy API expiry result'){
               await route.fulfill({status:409,json:{error:{code:'full_stack_confirmation_expired',message:'本次确认已过期或预检尚未完成。'}}})
               return
@@ -113,7 +126,26 @@ try{
     }else{
       await page.waitForFunction(()=>JSON.parse(document.querySelector('output').textContent).status)
       assert.equal(posts.length,0,'displaying a plan must not authorize it')
-      if(scenario==='explicit duplicate confirmation'||scenario==='stale GET after confirmation'||scenario==='logout during POST'){
+      if(scenario==='rejected scope remains invalid'){
+        await page.getByRole('button',{name:'确认范围并升级',exact:true}).click()
+        await page.waitForFunction(()=>JSON.parse(document.querySelector('output').textContent).status?.phase==='scope_changed')
+        const afterRejection=gets
+        await until(page,()=>gets>=afterRejection+2)
+        assert.match(await page.getByRole('dialog').innerText(),/范围已变/)
+        assert.equal(await page.getByRole('button',{name:'确认范围并升级',exact:true}).count(),0,'polling the rejected plan cannot restore consent')
+        await page.evaluate(()=>window.fixture.confirm())
+        assert.deepEqual(posts.map(p=>p.action),['confirm'])
+        await page.getByRole('button',{name:'取消本次准备',exact:true}).click()
+        await page.waitForFunction(()=>JSON.parse(document.querySelector('output').textContent).status?.phase==='failed_safe')
+        assert.deepEqual(posts.map(p=>p.action),['confirm','cancel'])
+      }else if(scenario==='different plan identity'||scenario==='different administrator'){
+        const expected=scenario==='different plan identity'?{...status,planSha256:'7'.repeat(64)}:status
+        await page.evaluate(async plan=>{await window.fixture.confirm(undefined,plan);await window.fixture.cancel(plan)},expected)
+        assert.equal(posts.length,0,'confirm and cancel must both match the displayed plan and its owner')
+        const owned=scenario==='different plan identity'?1:0
+        assert.equal(await page.getByRole('button',{name:'确认范围并升级',exact:true}).count(),owned)
+        assert.equal(await page.getByRole('button',{name:'取消本次准备',exact:true}).count(),owned)
+      }else if(scenario==='explicit duplicate confirmation'||scenario==='stale GET after confirmation'||scenario==='logout during POST'){
         if(scenario==='stale GET after confirmation'){
           holdNextGet=true
           const before=gets
@@ -151,7 +183,7 @@ try{
         assert.equal((await read(page)).projected.fullStack.progress,0)
         assert.equal(posts.length,0,'refresh must resume by GET without another migration request')
       }else if(scenario==='manual recovery'){
-        assert.equal(await page.getByRole('button',{name:'下载并预检全栈升级'}).count(),0)
+        assert.equal(await page.getByRole('button',{name:'检查升级范围'}).count(),0)
         await page.evaluate(()=>window.fixture.prepare('0.7.3'))
         assert.equal(posts.length,0,'manual recovery must finish before a new preflight can replace its authorization')
         await page.evaluate(()=>window.fixture.recover({operationId:'stale-recovery',planSha256:'0'.repeat(64)}))
@@ -163,9 +195,9 @@ try{
         await page.waitForFunction(()=>JSON.parse(document.querySelector('output').textContent).status?.phase==='failed_safe')
         assert.equal((await read(page)).projected.fullStack.progress,0)
       }else if(scenario==='scope invalidation'){
-        assert.equal(await page.getByRole('button',{name:'下载并预检全栈升级'}).count(),0)
-        assert.equal(await page.getByRole('button',{name:'确认上述目标和世界范围，开始升级'}).count(),0)
-        await page.getByRole('button',{name:'撤销本次授权'}).click()
+        assert.equal(await page.getByRole('button',{name:'检查升级范围'}).count(),0)
+        assert.equal(await page.getByRole('button',{name:'确认范围并升级'}).count(),0)
+        await page.getByRole('button',{name:'取消本次准备'}).click()
         await page.waitForFunction(()=>JSON.parse(document.querySelector('output').textContent).status?.phase==='failed_safe')
         assert.deepEqual(posts,[{action:'cancel',operationId:plan().operationId}])
       }else if(scenario==='historical success'){
@@ -175,20 +207,20 @@ try{
         assert.equal(posts.length,0)
       }else if(scenario==='preflight failure'){
         assert.equal(await page.getByText('自有 .140 SteamAuth 尚未发布，原游戏保持运行。',{exact:true}).count(),1)
-        assert.equal(await page.getByRole('button',{name:'确认上述目标和世界范围，开始升级'}).count(),0)
+        assert.equal(await page.getByRole('button',{name:'确认范围并升级'}).count(),0)
       }else if(scenario==='authorized past expiry'){
-        assert.equal(await page.getByRole('button',{name:'重新下载并预检全栈升级'}).count(),0)
-        assert.equal(await page.getByRole('button',{name:'确认上述目标和世界范围，开始升级'}).count(),0)
+        assert.equal(await page.getByRole('button',{name:'重新检查升级范围'}).count(),0)
+        assert.equal(await page.getByRole('button',{name:'确认范围并升级'}).count(),0)
         assert.equal((await read(page)).projected.fullStack.phase,'checking_runtime')
         assert.equal(posts.length,0,'an already authorized transaction keeps observing its original operation')
       }else if(scenario==='client clock ahead valid'||scenario==='legacy API valid with client clock ahead'){
         assert.ok(await page.evaluate(expires=>Date.now()>Date.parse(expires),status.expiresAt),'fixture browser clock must be two days ahead')
-        await page.getByRole('button',{name:'确认上述目标和世界范围，开始升级',exact:true}).click()
+        await page.getByRole('button',{name:'确认范围并升级',exact:true}).click()
         await page.waitForFunction(()=>JSON.parse(document.querySelector('output').textContent).status?.authorizedAt)
         assert.deepEqual(posts,[{action:'confirm',confirm:true,operationId:plan().operationId,planSha256:plan().planSha256}],'browser wall-clock skew must not reject a server-valid scope')
       }else if(scenario==='legacy API expiry result'){
-        await page.getByRole('button',{name:'确认上述目标和世界范围，开始升级',exact:true}).click()
-        const retry=page.getByRole('button',{name:'重新下载并预检全栈升级',exact:true})
+        await page.getByRole('button',{name:'确认范围并升级',exact:true}).click()
+        const retry=page.getByRole('button',{name:'重新检查升级范围',exact:true})
         await retry.waitFor({state:'visible'})
         const before=gets
         await until(page,()=>gets>=before+2)
@@ -199,17 +231,17 @@ try{
         assert.deepEqual(posts.map(body=>body.action),['confirm','prepare'])
       }else if(expiryScenario){
         if(scenario==='expires while open'){
-          await page.getByRole('button',{name:'确认上述目标和世界范围，开始升级',exact:true}).waitFor({state:'visible'})
+          await page.getByRole('button',{name:'确认范围并升级',exact:true}).waitFor({state:'visible'})
           status={...status,confirmationExpired:true}
         }
-        const retry=page.getByRole('button',{name:'重新下载并预检全栈升级',exact:true})
+        const retry=page.getByRole('button',{name:'重新检查升级范围',exact:true})
         await retry.waitFor({state:'visible'})
         assert.equal(await page.title(),'Full stack lifecycle')
         assert.equal(page.url(),url)
         assert.equal(await page.locator('vite-error-overlay').count(),0)
-        assert.equal(await page.getByText('本次预检已过期，请重新检查升级范围',{exact:true}).count(),1)
-        assert.ok(!(await page.locator('section.sd-update-dry-run').textContent()).includes('等待确认'),'expired history must not imply that the old scope is ready for consent')
-        assert.equal(await page.getByRole('button',{name:'确认上述目标和世界范围，开始升级'}).count(),0)
+        assert.equal(await page.getByText('本次预检已过期，请重新检查升级范围。',{exact:true}).count(),1)
+        assert.ok(!(await page.locator('section.sd-update-guidance').textContent()).includes('等待确认'),'expired history must not imply that the old scope is ready for consent')
+        assert.equal(await page.getByRole('button',{name:'确认范围并升级'}).count(),0)
         if(evidenceDir)await page.screenshot({path:join(evidenceDir,scenario.replaceAll(' ','-')+'.png'),fullPage:false})
         await page.evaluate(()=>window.fixture.confirm())
         assert.equal(posts.length,0,'an expired saved plan cannot issue a confirmation request')

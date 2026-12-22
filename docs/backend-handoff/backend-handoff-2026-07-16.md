@@ -1,3 +1,9 @@
+## 2026-12-22 更新中心目标版本接手
+
+- `backend/internal/games/stardew_junimo/config/runtime_upgrade_policy.go` 将清单的 Control 版本作为可选 `controlVersion` 提供给 `/api/version`。沿用原 `stardew_junimo` 预检、授权和回滚路径，未给安装过的世界添加自动替换操作。
+- 从仓库根运行 `go -C backend test -count=1 -run 'RuntimeUpgradePolicy|ExplicitRuntimeUpgradeTarget|VersionExposesEmbeddedRuntimeUpgradePolicy|VersionRuntimeUpgradeTargets' ./internal/games/stardew_junimo/config ./internal/web` 和同两个包的 `go vet`。本地均通过，接口断言随清单读取目标。
+- 若用户只更新了面板，请先看更新中心的范围，再核对游戏组操作与实际进程。`controlVersion` 不能代替游戏进程的加载证据。未使用生产数据，旧世界切换和真实联机验证仍须遵循专项矩阵。
+
 ## 2026-12-22 v0.8.6 发布接手
 
 - [候选 51045849211](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211) 用时 27 分 11 秒，[正式提升 51051557221](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221) 用时 1 分 38 秒。三仓版本与 `latest` 共用 `sha256:03922953d6a8f471f010a096e9e8d66ba0e3558d43cd617f6e465c1d4092ee27`。 带注释 tag 对应提交 `6f3fa4210cba72ed64f1b350e8200063124eab09`。工作流均首次通过，选中运行栈和官网回归、0.8.5 真实 Web 升级与不健康回滚，未指定 0.7.3 额外升级。隔离容器与卷的清理和完整矩阵见[发布记录](../09-image-build.md)。

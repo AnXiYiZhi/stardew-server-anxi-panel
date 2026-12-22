@@ -65,15 +65,15 @@ const dryRun: PanelUpdateDryRunStatus = {
 assert.equal(panelUpdatePhaseLabel('backing_up'), '正在备份')
 assert.equal(panelUpdatePhaseLabel('pulling'), '正在拉取镜像')
 assert.equal(panelUpdatePhaseLabel('recreating'), '正在重建面板')
-assert.equal(panelUpdatePhaseLabel('waiting_health'), '正在等待新版本健康')
+assert.equal(panelUpdatePhaseLabel('waiting_health'), '正在检查新面板能否正常运行')
 assert.equal(panelUpdatePhaseLabel('rolling_back'), '正在回滚')
 assert.equal(panelUpdatePhaseLabel('verifying_auth'), '正在验证认证服务健康（不等待 Steam 登录）')
 assert.equal(panelUpdatePhaseLabel('verifying_runtime'), '正在验证 SMAPI 实际加载版本')
-assert.equal(panelUpdatePhaseLabel('manual_action','legacy_full_stack_confirmation_required'),'等待游戏迁移确认')
-assert.equal(panelUpdatePhaseLabel('manual_action'),'运行栈需要人工恢复')
+assert.equal(panelUpdatePhaseLabel('manual_action','legacy_full_stack_confirmation_required'),'游戏组件待检查')
+assert.equal(panelUpdatePhaseLabel('manual_action'),'游戏组件待恢复')
 
 const pulling = panelUpdateSurface(update, apply('pulling', 65), { version: '0.1.14' })
-assert.equal(pulling.topbarText, '正在全栈升级 65%')
+assert.equal(pulling.topbarText, '面板更新 65%')
 assert.equal(pulling.overviewText, '正在拉取镜像')
 assert.equal(pulling.tone, 'working')
 
@@ -123,7 +123,7 @@ assert.equal(currentAfterHistoryLoads.overviewText, '✓ 最新')
 
 // 顶栏和总览由同一个 selector 读取同一份状态，不能各自推导出不同阶段。
 const shared = panelUpdateSurface(update, apply('recreating', 65), null)
-assert.equal(shared.topbarText, '正在全栈升级 65%')
+assert.equal(shared.topbarText, '面板更新 65%')
 assert.equal(shared.overviewText, '正在重建面板')
 
 const available = panelUpdateSurface(update, null, null)
@@ -142,7 +142,7 @@ assert.equal(isPanelUpdateTerminal(apply('failed_rolled_back')), true)
 const runtimeActive = { ...apply('succeeded', 100), fullStack: { phase: 'updating_runtime', progress: 72, runtimeRequired: true } }
 assert.equal(isPanelUpdateActive(runtimeActive), true)
 assert.equal(isPanelUpdateTerminal(runtimeActive), false)
-assert.equal(panelUpdateSurface(update, runtimeActive, null).topbarText, '正在全栈升级 72%')
+assert.equal(panelUpdateSurface(update, runtimeActive, null).topbarText, '组件升级 72%')
 const authVerificationActive = { ...apply('succeeded', 100), fullStack: { phase: 'verifying_auth', progress: 68, runtimeRequired: true } }
 assert.equal(isPanelUpdateActive(authVerificationActive), true)
 assert.equal(isPanelUpdateTerminal(authVerificationActive), false)
@@ -171,8 +171,8 @@ const historyCopy = structuredClone(history080)
 assert.equal(selectCurrentFullStackUpgrade(current081,history080,'0.8.1'),null)
 assert.equal(projectFullStackApply(current081,history080,'0.8.1'),current081)
 const manualSurface = panelUpdateSurface({...update,currentVersion:'0.8.1',latestVersion:'v0.8.1',updateAvailable:false},projectFullStackApply(current081,history080,'0.8.1'),{version:'0.8.1'})
-assert.equal(manualSurface.topbarText,'等待游戏迁移确认')
-assert.equal(manualSurface.overviewText,'等待游戏迁移确认')
+assert.equal(manualSurface.topbarText,'游戏组件待检查')
+assert.equal(manualSurface.overviewText,'游戏组件待检查')
 assert.equal(manualSurface.targetVersion,'0.8.1')
 assert.deepEqual(history080,historyCopy,'raw history must remain intact')
 for (const phase of ['failed_safe','manual_action','preflight_failed','panel_failed_rolled_back']) {
@@ -234,5 +234,22 @@ const recoveredScope = {...currentScope,phase:'failed_safe',errorCode:'shared_ru
 assert.equal(selectCurrentFullStackUpgrade(currentNoop,recoveredScope,'0.8.1'),null,'a newer current runtime proof moves a recovered attempt to history')
 assert.equal(currentGameUpgradeComplete(currentNoop,recoveredScope,'0.8.1'),true)
 assert.equal(selectCurrentFullStackUpgrade(currentNoop,{...recoveredScope,authorizedAt:'2026-11-05T00:07:00Z'},'0.8.1')?.phase,'failed_safe','an older proof cannot suppress a newer failure')
+
+const status081 = { ...update, currentVersion: '0.8.1', latestVersion: 'v0.8.1', updateAvailable: false }
+const version081 = { version: '0.8.1', runtimeUpgrade: { ...knownBridge.runtimeUpgrade, requiresScopeConfirmation: true } }
+assert.equal(panelUpdateSurface(status081, null, version081).overviewText, '游戏组件待检查')
+assert.equal(panelUpdateSurface(status081, currentNoop, version081).tone, 'latest')
+assert.equal(panelUpdateSurface(status081, currentNoop, version081, { fullStackUpgrade: currentPrepared }).overviewText, '升级范围待确认')
+assert.equal(panelUpdateSurface(status081, currentNoop, version081, { historicalFullStackRecovery: recoveryHistory }).overviewText, '游戏组件待恢复')
+assert.equal(panelUpdateSurface({ ...status081, checkStatus: 'error' }, currentNoop, version081).tone, 'error')
+assert.equal(panelUpdateSurface({ ...status081, content: { schemaVersion: 1, blocked: true } }, currentNoop, version081).tone, 'muted')
+assert.equal(canStartPanelUpdate({ id: 1, username: 'admin', role: 'admin' }, { ...update, checkStatus: 'error' }, dryRun, null), false)
+assert.equal(canStartPanelUpdate({ id: 1, username: 'admin', role: 'admin' }, { ...update, content: { schemaVersion: 1, blocked: true } }, dryRun, null), false)
+for (const phase of ['succeeded', 'failed_safe', 'manual_action', 'scope_changed', 'panel_failed_rolled_back']) {
+  const unlinked = { ...currentScope, phase, continuation: false, panelUpdateId: undefined }
+  const projected = projectFullStackApply(null, unlinked, '0.8.1')
+  assert.equal(isPanelUpdateActive(projected), false, 'an unlinked terminal or paused operation cannot simulate a running Panel check')
+  assert.equal(currentGameUpgradeComplete(null, unlinked, '0.8.1'), phase === 'succeeded')
+}
 
 console.log('panel update state machine tests passed')

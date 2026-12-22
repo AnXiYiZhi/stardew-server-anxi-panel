@@ -1,3 +1,9 @@
+## 2026-12-22 更新中心简化（主线）
+
+- [x] 面板与游戏组件分开显示。区分目标、待检查、待确认和已完成，保留受影响的世界、停服影响与必要提示，收起历史记录和诊断。
+- [x] 按原操作跟进后台核验、恢复和确认。过期或被拒的范围不能直接沿用。官网补充已有服务器升到 v0.8.6 后的 Control 切换步骤。本地前端回归、生产构建、后端版本接口测试和官网构建通过。
+- 后续按[镜像构建记录](09-image-build.md)验证候选。以上界面变更不改变已发布的 v0.8.6 镜像。
+
 ## 2026-12-22 v0.8.6 已发布
 
 - [x] [v0.8.6](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.6) 发布审查整改 01–32 和全员菜单停表。[候选 51045849211](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211) 用时 27 分 11 秒，[正式提升 51051557221](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221) 用时 1 分 38 秒。三仓版本与 `latest` 共用 `sha256:03922953d6a8f471f010a096e9e8d66ba0e3558d43cd617f6e465c1d4092ee27`。

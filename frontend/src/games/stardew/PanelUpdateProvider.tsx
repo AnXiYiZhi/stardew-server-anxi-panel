@@ -17,7 +17,7 @@ import { isPanelUpdateActive, isPanelUpdateTerminal, matchesPanelApply, panelUpd
 import { withoutVersionPrefix } from './update-status.ts'
 import './PanelUpdateProvider.css'
 import { useFullStackUpgrade } from './useFullStackUpgrade'
-import { projectFullStackApply, selectCurrentFullStackUpgrade, selectHistoricalFullStackRecovery } from './full-stack-state'
+import { currentGameUpgradeComplete, projectFullStackApply, selectCurrentFullStackUpgrade, selectHistoricalFullStackRecovery } from './full-stack-state'
 import { UpdateDetailsDialog } from './UpdateDetailsDialog'
 import { storedGameLibraryBackground, type GameLibraryBackground } from '../game-library-state'
 
@@ -35,6 +35,7 @@ export type PanelUpdateContextValue = ReturnType<typeof useFullStackUpgrade> & {
   updateDryRunError: string | null
   updateApplyError: string | null
   updateChecking: boolean
+  updateRecordsPending: boolean
   updateDryRunChecking: boolean
   updateApplyStarting: boolean
   updateDialogOpen: boolean
@@ -91,6 +92,9 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
   const [updateDryRunError, setUpdateDryRunError] = useState<string | null>(null)
   const [updateApplyError, setUpdateApplyError] = useState<string | null>(null)
   const [updateChecking, setUpdateChecking] = useState(false)
+  const [applyPending, setApplyPending] = useState(isAdmin)
+  const [dryReadPending, setDryReadPending] = useState(isAdmin)
+  const updateRecordsPending = isAdmin && (applyPending || dryReadPending)
   const [updateDryRunChecking, setUpdateDryRunChecking] = useState(false)
   const [updateApplyStarting, setUpdateApplyStarting] = useState(false)
   const [updateDialogOpen, setUpdateDialogOpen] = useState(false)
@@ -104,6 +108,21 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
   const observeApply = useCallback((value: PanelUpdateApplyStatus) => {
     if (submission.current) return
     setUpdateApply((current) => current && isPanelUpdateActive(current) && !matchesPanelApply(current, value) ? current : value)
+  }, [])
+  const versionRequest = useRef(0)
+  const readVersions = useCallback(async (manual = false) => {
+    const request = ++versionRequest.current
+    const generation = reconnectGenerationRef.current
+    const [release, version] = await Promise.allSettled([
+      manual ? checkPanelUpdate() : getPanelUpdateStatus(),
+      getVersion(),
+    ])
+    if (generation !== reconnectGenerationRef.current || request !== versionRequest.current) return
+    if (version.status === 'fulfilled') setVersionInfo(version.value)
+    if (release.status === 'fulfilled') setUpdateStatus(release.value)
+    if (version.status === 'rejected') setUpdateError(errorMessage(version.reason))
+    else if (release.status === 'rejected') setUpdateError(errorMessage(release.reason))
+    else setUpdateError(null)
   }, [])
   const fullStack = useFullStackUpgrade(user.id,isAdmin,observeApply,useCallback((offline:boolean)=>{
     if (submission.current) return
@@ -119,8 +138,9 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
   },[]),useCallback(()=>{
     if (submission.current) return
     setUpdateDialogOpen(true)
+    void readVersions()
     window.dispatchEvent(new CustomEvent('panel-update-recovered'))
-  },[]))
+  },[readVersions]))
   const currentFullStackUpgrade = useMemo(()=>selectCurrentFullStackUpgrade(updateApply,fullStack.fullStackUpgrade,versionInfo?.version || updateStatus?.currentVersion || ''),[updateApply,fullStack.fullStackUpgrade,versionInfo?.version,updateStatus?.currentVersion])
   const historicalFullStackRecovery = useMemo(()=>selectHistoricalFullStackRecovery(fullStack.fullStackUpgrade,currentFullStackUpgrade),[fullStack.fullStackUpgrade,currentFullStackUpgrade])
   const projectedApply = useMemo(()=>projectFullStackApply(updateApply,currentFullStackUpgrade,versionInfo?.version || updateStatus?.currentVersion || ''),[updateApply,currentFullStackUpgrade,versionInfo?.version,updateStatus?.currentVersion])
@@ -134,24 +154,28 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
     setUpdateError(null)
     try {
       const generation = reconnectGenerationRef.current
-      const [status] = await Promise.all([
-        manual ? checkPanelUpdate() : getPanelUpdateStatus(),
+      await Promise.all([
+        readVersions(manual),
         manual ? getPanelUpdateApplyStatus().then((value) => {
-          if (generation === reconnectGenerationRef.current) observeApply(value)
-        }).catch(() => undefined) : undefined,
+          if (generation !== reconnectGenerationRef.current || submission.current) return
+          observeApply(value)
+          setUpdateApplyError(null)
+        }).catch((error) => {
+          if (generation === reconnectGenerationRef.current && !submission.current) {
+            setUpdateApplyError(error instanceof ApiError && error.status === 404 ? null : errorMessage(error))
+          }
+        }) : undefined,
       ])
-      setUpdateStatus(status)
-    } catch (error) {
-      setUpdateError(errorMessage(error))
     } finally {
       if (manual) setUpdateChecking(false)
     }
-  }, [isAdmin, observeApply])
+  }, [isAdmin, observeApply, readVersions])
 
   const runUpdateDryRun = useCallback(async (targetVersion: string) => {
     if (!isAdmin || dryRunSubmitting.current) return
     dryRunSubmitting.current = true
     ++dryRunEpoch.current
+    setDryReadPending(false)
     setUpdateDryRunChecking(true)
     setUpdateDryRunError(null)
     try {
@@ -218,25 +242,62 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
   useEffect(() => {
     let cancelled = false
     const generation = reconnectGenerationRef.current
-    void Promise.allSettled([
-      getVersion().then((value) => { if (!cancelled) setVersionInfo(value) }),
-      getPanelUpdateStatus().then((value) => { if (!cancelled) setUpdateStatus(value) }),
-      ...(isAdmin ? [
-        getPanelUpdateApplyStatus().then((value) => {
-          if (!cancelled && generation === reconnectGenerationRef.current) observeApply(value)
-        }).catch((error) => {
-          if (!(error instanceof ApiError && error.status === 404) && !cancelled && !submission.current) setUpdateApplyError(errorMessage(error))
-        }),
-      ] : []),
-    ])
-    return () => { cancelled = true }
-  }, [isAdmin, observeApply])
+    void readVersions()
+    if (isAdmin) {
+      setApplyPending(true)
+      void getPanelUpdateApplyStatus().then((value) => {
+        if (!cancelled && generation === reconnectGenerationRef.current) observeApply(value)
+      }).catch((error) => {
+        if (!(error instanceof ApiError && error.status === 404) && !cancelled && !submission.current) setUpdateApplyError(errorMessage(error))
+      }).finally(() => { if (!cancelled) setApplyPending(false) })
+    }
+    return () => { cancelled = true; versionRequest.current++ }
+  }, [isAdmin, user.id, observeApply, readVersions])
 
   useEffect(() => {
     const waiting = !updateStatus || updateStatus.checkStatus === 'pending' || updateStatus.checkStatus === 'checking'
     const timer = window.setTimeout(() => void refreshUpdateStatus(), waiting ? 5_000 : 15 * 60_000)
     return () => window.clearTimeout(timer)
   }, [refreshUpdateStatus, updateStatus])
+
+  // After a Panel-only restart, the first GET may precede the server's
+  // read-only check. Accept proof for this exact update, never a newer POST.
+  const awaitingProof = isAdmin && updateDialogOpen && !updateChecking && !updateApplyStarting
+    && !fullStack.fullStackBusy && !historicalFullStackRecovery
+    && (!currentFullStackUpgrade || currentFullStackUpgrade.phase === 'failed_safe')
+    && updateApply?.phase === 'succeeded' && !updateApply.operationId
+    && updateApply.fullStack?.errorCode === 'legacy_full_stack_confirmation_required'
+    && withoutVersionPrefix(updateApply.toVersion) === withoutVersionPrefix(versionInfo?.version)
+  const proofUpdateId = awaitingProof ? updateApply.updateId : ''
+  const proofImage = awaitingProof ? updateApply.selectedDigest : ''
+  useEffect(() => {
+    if (!proofUpdateId || !versionInfo?.version || submission.current) return
+    const version = versionInfo.version
+    const generation = reconnectGenerationRef.current
+    const controller = new AbortController()
+    let timer = 0
+    let attempts = 0
+    const stale = () => controller.signal.aborted || generation !== reconnectGenerationRef.current || submission.current
+    const read = async () => {
+      if (stale()) return
+      if (document.visibilityState === 'visible') {
+        attempts++
+        try {
+          const value = await getPanelUpdateApplyStatus(controller.signal)
+          if (stale()) return
+          if (value.updateId === proofUpdateId && value.selectedDigest === proofImage
+            && currentGameUpgradeComplete(value, null, version)) {
+            setUpdateApply(previous => previous?.updateId === proofUpdateId && previous.selectedDigest === proofImage
+              && previous.fullStack?.errorCode === 'legacy_full_stack_confirmation_required' ? value : previous)
+            return
+          }
+        } catch { /* A missed background read leaves the manual check available. */ }
+      }
+      if (!stale() && attempts < 40) timer = window.setTimeout(read, attempts < 6 ? 5_000 : 10_000)
+    }
+    void read()
+    return () => { controller.abort(); window.clearTimeout(timer) }
+  }, [proofUpdateId, proofImage, versionInfo?.version, user.id])
 
   const canReadDryRun = isAdmin && Boolean(updateStatus || updateError)
   useEffect(() => {
@@ -256,6 +317,7 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
         if (expected && value.id !== expected.id && Date.parse(value.startedAt) <= Date.parse(expected.startedAt)) {
           throw new Error('尚未读取到本次预检记录')
         }
+        setDryReadPending(false)
         setUpdateDryRun(value)
         setUpdateDryRunError(null)
         if (active(value) && (!dryRunTarget || dryRunTarget === withoutVersionPrefix(value.targetVersion))) {
@@ -263,18 +325,24 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
         }
       } catch (error) {
         if (stale()) return
+        setDryReadPending(false)
         if (error instanceof ApiError && error.status === 404 && !expected) {
           setUpdateDryRun(null)
           setUpdateDryRunError(null)
           return
         }
         const retry = failures < 6
-        setUpdateDryRunError(errorMessage(error) + (retry ? '，正在重试读取预检结果。' : '，请点击“重新检查”刷新预检结果。'))
+        setUpdateDryRunError(errorMessage(error) + (retry ? '，正在重试读取预检结果。' : '，请点击“刷新状态”读取检查结果。'))
         if (retry) timer = window.setTimeout(() => void poll(failures + 1), reconnectDelay(failures))
       }
     }
-    if (!expected) void poll()
-    else if (active(expected)) timer = window.setTimeout(() => void poll(), 2_000)
+    if (!expected) {
+      setDryReadPending(true)
+      void poll()
+    } else {
+      setDryReadPending(false)
+      if (active(expected)) timer = window.setTimeout(() => void poll(), 2_000)
+    }
     return () => {
       controller.abort()
       window.clearTimeout(timer)
@@ -304,10 +372,8 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
       setReconnectMode('idle')
       setReconnectAttempts(0)
       setUpdateDialogOpen(true)
-      const [versionResult, updateResult] = await Promise.allSettled([getVersion(), getPanelUpdateStatus()])
+      await readVersions()
       if (generation !== reconnectGenerationRef.current) return true
-      if (versionResult.status === 'fulfilled') setVersionInfo(versionResult.value)
-      if (updateResult.status === 'fulfilled') setUpdateStatus(updateResult.value)
       window.dispatchEvent(new CustomEvent('panel-update-recovered'))
       return true
     }
@@ -340,7 +406,7 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [isAdmin, reconnectGeneration, updateApply?.updateId, updateApply?.phase, updateApply?.toVersion, currentFullStackUpgrade?.authorizedAt])
+  }, [isAdmin, reconnectGeneration, updateApply?.updateId, updateApply?.phase, updateApply?.toVersion, currentFullStackUpgrade?.authorizedAt, readVersions])
 
   const openUpdateDialog = useCallback(() => setUpdateDialogOpen(true), [])
   const closeUpdateDialog = useCallback(() => setUpdateDialogOpen(false), [])
@@ -350,7 +416,7 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
     historicalFullStackRecovery,
     versionInfo, updateStatus, updateDryRun, updateApply:projectedApply,panelApplyRecord:updateApply,
     updateError, updateDryRunError, updateApplyError,
-    updateChecking, updateDryRunChecking, updateApplyStarting,
+    updateChecking, updateRecordsPending, updateDryRunChecking, updateApplyStarting,
     updateDialogOpen, updateTheme, setUpdateTheme, reconnectMode, reconnectAttempts,
     refreshUpdateStatus, runUpdateDryRun, applyUpdate,
     openUpdateDialog,
@@ -359,7 +425,7 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
   }), [
     versionInfo, updateStatus, updateDryRun, updateApply,projectedApply,fullStack,currentFullStackUpgrade,historicalFullStackRecovery,
     updateError, updateDryRunError, updateApplyError,
-    updateChecking, updateDryRunChecking, updateApplyStarting,
+    updateChecking, updateRecordsPending, updateDryRunChecking, updateApplyStarting,
     updateDialogOpen, updateTheme, reconnectMode, reconnectAttempts,
     refreshUpdateStatus, runUpdateDryRun, applyUpdate, continueReconnect, openUpdateDialog, closeUpdateDialog,
   ])
@@ -368,25 +434,23 @@ export function PanelUpdateProvider({ user, children }: { user: CurrentUser; chi
   return (
     <PanelUpdateContext.Provider value={value}>
       {children}
-      {updateDialogOpen ? <UpdateDetailsDialog user={user} /> : null}
+      {updateDialogOpen && reconnectMode === 'idle' ? <UpdateDetailsDialog user={user} /> : null}
       {reconnectMode !== 'idle' ? (
         <div className="sd-panel-update-reconnect" role="alert" aria-live="assertive">
-          <div className="sd-panel-update-reconnect-card">
-            <div className="sd-panel-update-reconnect-sprite" aria-hidden="true">🌱</div>
-            <p className="sd-panel-update-reconnect-kicker">PANEL UPDATE</p>
-            <h1>{updateApply?.updateId === 'pending-response' ? '正在核对升级请求' : reconnectMode === 'timeout' ? '面板恢复时间比预期更长' : '面板正在升级'}</h1>
-            <p className="sd-panel-update-reconnect-phase">{overlayPhase}</p>
-            {updateApply?.updateId === 'pending-response' ? (
+          <div className={`sd-panel-update-reconnect-card sd-update-center is-${updateTheme}`}>
+            <h1>{reconnectMode === 'timeout' ? '仍未确认升级结果' : updateApply?.updateId === 'pending-response' ? '正在核对升级请求' : '正在重新连接面板'}</h1>
+            {updateApply?.updateId !== 'pending-response' && overlayPhase ? <p className="sd-panel-update-reconnect-phase">断开前 · {overlayPhase}</p> : null}
+            {reconnectMode === 'timeout' ? (
+              <p>请继续连接，或稍后打开更新中心查看。请勿重复升级或手动重启服务器。</p>
+            ) : updateApply?.updateId === 'pending-response' ? (
               <p>{updateApplyError || '尚未确认本次请求是否受理。请勿重复提交。'}</p>
-            ) : reconnectMode === 'timeout' ? (
-			  <p>全栈升级恢复时间比预期更长。游戏实例可能正在保存、备份、重启或回滚；请勿手动启动旧 Control。你可以继续等待，或稍后重新打开面板查看持久化状态。</p>
             ) : (
-			  <p>Panel 会短暂离线；新 Panel 恢复后将继续校验全部实例，必要时保存、整档备份并重启游戏服务器。请不要重复点击或手动重启容器。</p>
+              <p>面板重启时网页会暂时断开。连接恢复后会自动显示进度，请勿重复提交。</p>
             )}
-            <div className="sd-panel-update-reconnect-progress" aria-hidden="true"><span /></div>
+            {reconnectMode === 'offline' && <div className="sd-panel-update-reconnect-progress" aria-hidden="true"><span /></div>}
             <p className="sd-panel-update-reconnect-attempt">已自动尝试连接 {reconnectAttempts} 次</p>
             {reconnectMode === 'timeout' ? (
-              <button type="button" onClick={continueReconnect}>继续自动等待</button>
+              <button type="button" autoFocus onClick={continueReconnect}>继续连接</button>
             ) : null}
           </div>
         </div>

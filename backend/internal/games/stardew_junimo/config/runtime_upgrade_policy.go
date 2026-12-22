@@ -88,6 +88,7 @@ type RuntimeUpgradePolicy struct {
 	TargetPanelVersion        string `json:"targetPanelVersion,omitempty"`
 	ServerVersion             string `json:"serverVersion"`
 	AuthVersion               string `json:"authVersion"`
+	ControlVersion            string `json:"controlVersion,omitempty"` // Embedded target, never an observation of a running world.
 }
 
 func RuntimeUpgradePolicyForManifest(manifest RuntimeStackManifest) RuntimeUpgradePolicy {
@@ -102,6 +103,7 @@ func RuntimeUpgradePolicyForManifest(manifest RuntimeStackManifest) RuntimeUpgra
 		TargetPanelVersion:        panelVersion,
 		ServerVersion:             server.Tag,
 		AuthVersion:               auth.Tag,
+		ControlVersion:            manifest.Control.Version,
 	}
 }
 

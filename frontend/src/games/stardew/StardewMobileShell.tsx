@@ -106,7 +106,7 @@ export function StardewMobileShell({ user, instanceId, onLogout, onUseDesktop, o
   const statusDotClass = lifecycleActions.restartInProgress
     ? 'sd-dot sd-dot-yellow sd-dot-pulse'
     : mobileStatusDotClass(dashboardData.instanceState?.state, dashboardData.loading)
-  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, dashboardData.versionInfo)
+  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, dashboardData.versionInfo, dashboardData)
 
   const useDesktopRoute = (route?: StardewRoute) => {
 	if (route) {

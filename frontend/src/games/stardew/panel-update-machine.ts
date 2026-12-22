@@ -1,5 +1,6 @@
 import type { CurrentUser } from '../../types'
-import type { PanelUpdateApplyStatus, PanelUpdateDryRunStatus, PanelUpdateStatus, VersionInfo } from '../../api'
+import { currentGameUpgradeComplete, fullStackConfirmationExpired } from './full-stack-state.ts'
+import type { FullStackUpgradeStatus, PanelUpdateApplyStatus, PanelUpdateDryRunStatus, PanelUpdateStatus, VersionInfo } from '../../api'
 import { updateDisplayKind, withoutVersionPrefix, withVersionPrefix } from './update-status.ts'
 
 export function hasGameUpgradeFlow(version: VersionInfo | null, operation?: { authorizedAt?: string; phase?: string } | null, status?: PanelUpdateStatus | null): boolean {
@@ -75,18 +76,18 @@ export function isPanelUpdateTerminal(apply: PanelUpdateApplyStatus | null): boo
 }
 
 export function panelUpdatePhaseLabel(phase: string, errorCode?: string): string {
-  if (phase === 'manual_action' && errorCode === 'legacy_full_stack_confirmation_required') return '等待游戏迁移确认'
+  if (phase === 'manual_action' && errorCode === 'legacy_full_stack_confirmation_required') return '游戏组件待检查'
   switch (phase) {
     case 'checking': return '正在检查升级条件'
     case 'backing_up': return '正在备份'
     case 'pulling': return '正在拉取镜像'
     case 'recreating': return '正在重建面板'
-    case 'waiting_health': return '正在等待新版本健康'
+    case 'waiting_health': return '正在检查新面板能否正常运行'
     case 'rolling_back': return '正在回滚'
     case 'succeeded': return '升级成功'
     case 'failed_rolled_back': return '升级失败，已恢复'
 		case 'rollback_failed': return '自动恢复未完成'
-		case 'waiting_panel': return '正在更新 Panel'
+		case 'waiting_panel': return '正在更新面板'
 		case 'checking_runtime': return '正在检查全部游戏实例'
 		case 'notifying_players': return '正在通告在线玩家'
 		case 'saving_game': return '正在保存游戏进度'
@@ -97,8 +98,8 @@ export function panelUpdatePhaseLabel(phase: string, errorCode?: string): string
 		case 'restoring_server': return '正在恢复服务器状态'
 		case 'rolling_back_runtime': return '正在恢复原运行栈'
 		case 'failed_safe': return '运行栈升级未完成，已安全停止或恢复'
-		case 'manual_action': return '运行栈需要人工恢复'
-		case 'not_needed': return '全栈已是目标版本'
+		case 'manual_action': return '游戏组件待恢复'
+		case 'not_needed': return '游戏组件无需升级'
     case 'awaiting_confirmation': return '等待管理员确认范围与目标'
     default: return '等待升级状态'
   }
@@ -108,6 +109,12 @@ export function panelUpdateSurface(
   status: PanelUpdateStatus | null,
   apply: PanelUpdateApplyStatus | null,
   versionInfo: VersionInfo | null,
+  context?: {
+    fullStackUpgrade?: FullStackUpgradeStatus | null
+    historicalFullStackRecovery?: FullStackUpgradeStatus | null
+    updateError?: string | null
+    updateApplyError?: string | null
+  },
 ): PanelUpdateSurface {
   const observedCurrent = status?.currentVersion || versionInfo?.version || ''
   const current = observedCurrent
@@ -132,7 +139,15 @@ export function panelUpdateSurface(
   const target = applyOwnsTarget
     ? applyTarget || detectedTarget
     : detectedTarget || current
-	if (apply && isPanelUpdateActive(apply)) {
+  const notice = (text: string, short: string, tone: PanelUpdateTone): PanelUpdateSurface => ({
+    currentVersion: current, targetVersion: target, tone,
+    topbarText: text, mobileTopbarText: short, overviewText: text,
+  })
+  const op = context?.fullStackUpgrade
+  if (apply?.phase === 'rollback_failed') return notice('自动恢复未完成', '待恢复', 'error')
+  if (context?.historicalFullStackRecovery || op?.phase === 'manual_action') return notice('游戏组件待恢复', '待恢复', 'error')
+  if (op?.phase === 'scope_changed') return notice('升级范围已变化', '范围已变', 'error')
+  if (apply && isPanelUpdateActive(apply)) {
 		if (apply.phase === 'rolling_back') {
       return {
         currentVersion: current, targetVersion: target,
@@ -143,11 +158,11 @@ export function panelUpdateSurface(
 		const effectivePhase = apply.fullStack?.phase || apply.phase
     if(apply.operationId) return {
       currentVersion:current,targetVersion:target,topbarText:panelUpdatePhaseLabel(effectivePhase),
-      mobileTopbarText:'全栈升级中',overviewText:panelUpdatePhaseLabel(effectivePhase),tone:'working',
+      mobileTopbarText:'升级中',overviewText:panelUpdatePhaseLabel(effectivePhase),tone:'working',
     }
 		return {
 			currentVersion: current, targetVersion: target,
-			topbarText: progress > 0 ? `正在全栈升级 ${progress}%` : panelUpdatePhaseLabel(effectivePhase),
+			topbarText: progress > 0 ? `${apply.phase === 'succeeded' ? '组件升级' : '面板更新'} ${progress}%` : panelUpdatePhaseLabel(effectivePhase),
 			mobileTopbarText: progress > 0 ? `升级 ${progress}%` : '升级中',
 			overviewText: panelUpdatePhaseLabel(effectivePhase), tone: 'working',
     }
@@ -158,17 +173,29 @@ export function panelUpdateSurface(
       topbarText: '升级失败，已恢复', mobileTopbarText: '已恢复', overviewText: '升级失败，已恢复', tone: 'restored',
     }
   }
-  if (apply?.phase === 'rollback_failed') {
-    return {
-      currentVersion: current, targetVersion: target,
-      topbarText: '升级需要处理', mobileTopbarText: '升级异常', overviewText: '自动恢复未完成', tone: 'error',
+  if (status?.content?.blocked) return notice('此版本暂缓升级', '暂缓升级', 'muted')
+  if (context?.updateError || context?.updateApplyError || status?.checkStatus === 'error') return notice('更新检查失败', '检查失败', 'error')
+  if (op?.phase === 'preparing') return notice('正在检查升级范围', '检查中', 'working')
+  if (op?.phase === 'awaiting_confirmation') {
+    if (withoutVersionPrefix(op.panel.version) !== withoutVersionPrefix(status?.updateAvailable ? status.latestVersion : current)) {
+      return notice('升级范围已变化', '范围已变', 'error')
     }
+    return fullStackConfirmationExpired(op)
+      ? notice('升级检查已过期', '已过期', 'available')
+      : notice('升级范围待确认', '待确认', 'available')
+  }
+  if (!status?.updateAvailable && currentGameUpgradeComplete(apply, op ?? null, current)) {
+    if (op?.installationRequiredInstances?.length) return notice('游戏待安装', '待安装', 'available')
+    if (op?.firstStartRequiredInstances?.length) return notice('等待首次启动', '待启动', 'available')
+  } else if (!status?.updateAvailable && status?.checkStatus === 'ok' && hasGameUpgradeFlow(versionInfo, op, status)
+    && !['failed_safe', 'manual_action'].includes(apply?.fullStack?.phase || '')) {
+    return notice('游戏组件待检查', '待检查', 'available')
   }
   if (apply?.phase === 'succeeded' && terminalApplyMatchesCurrent && !detectedUpdateSupersedesTerminal) {
-    if(apply.fullStack && ['failed_safe','manual_action','awaiting_confirmation'].includes(apply.fullStack.phase)) return {
-      currentVersion:current,targetVersion:target,topbarText:apply.fullStack.errorCode==='legacy_full_stack_confirmation_required' ? '等待游戏迁移确认' : '全栈升级需要处理',
-      mobileTopbarText:'需要处理',overviewText:panelUpdatePhaseLabel(apply.fullStack.phase,apply.fullStack.errorCode),tone:'error',
-    }
+    if (apply.fullStack?.errorCode === 'legacy_full_stack_confirmation_required') return notice('游戏组件待检查', '待检查', 'available')
+    if (apply.fullStack?.phase === 'awaiting_confirmation') return notice('升级范围待确认', '待确认', 'available')
+    if (apply.fullStack?.phase === 'manual_action') return notice('游戏组件待恢复', '待恢复', 'error')
+    if (apply.fullStack?.phase === 'failed_safe') return notice('游戏组件升级未完成', '未完成', 'error')
     const upgraded = apply.toVersion || current
     return {
       currentVersion: upgraded, targetVersion: upgraded,
@@ -205,7 +232,8 @@ export function canStartPanelUpdate(
   const completedThisTarget = apply?.phase === 'succeeded'
     && withoutVersionPrefix(apply.toVersion) === latestVersion
   return user.role === 'admin'
-    && Boolean(status?.updateAvailable)
+    && status?.checkStatus === 'ok' && !status.checkError && !status.content?.blocked
+    && status.updateAvailable
     && dryRun?.phase === 'succeeded'
     && dryRunMatchesTarget
     && !isPanelUpdateActive(apply)

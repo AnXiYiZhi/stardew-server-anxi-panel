@@ -1,56 +1,158 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CurrentUser } from '../../types'
-import { usePanelUpdate } from './PanelUpdateProvider'
-import { FullStackUpgradeActions, FullStackUpgradePanel } from './FullStackUpgradePanel'
-import { canStartPanelUpdate, hasGameUpgradeFlow, isPanelUpdateActive, panelUpdatePhaseLabel, panelUpdateSurface } from './panel-update-machine'
+import { usePanelUpdate, type PanelUpdateContextValue } from './PanelUpdateProvider'
+import { FullStackUpgradePanel, WorldSetup } from './FullStackUpgradePanel'
+import { NoticeList, UpdateRecords } from './UpdateRecords'
+import { updateCenterState, type UpdateCenterState } from './update-center-state'
 import { withVersionPrefix } from './update-status'
-import { currentGameUpgradeComplete } from './full-stack-state'
-import { routeToPath } from './stardew-routes'
 import './UpdateDetailsDialog.css'
 import './UpdateCenter.css'
 
-function date(value?: string | null) {
-  return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '尚未检查'
+function VersionRows({ view }: { view: UpdateCenterState }) {
+  const { current, next, panel, game, step, control } = view
+  const showNext = next && next !== current && !['changed', 'history', 'recover'].includes(step)
+  return <div className="sd-update-version-path" aria-live="polite">
+    <div className="sd-update-row">
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M2 2h16v1h1v11h-1v1h-6v2h3v1H5v-1h3v-2H2v-1H1V3h1Z" />
+        <path fill="var(--screen)" d="M3 4h14v8H3Z" />
+        <path fill="var(--light)" d="M4 5h6v1H4Zm0 2h3v1H4Z" />
+      </svg>
+      <div><strong>面板</strong><span className="sd-update-number">{current ? withVersionPrefix(current) : '—'}
+        {showNext && <><span className="sd-update-arrow"> → </span><b>{withVersionPrefix(next)}</b></>}</span></div>
+      <span className={`sd-update-label is-${panel[1]}`}>{panel[0]}</span>
+    </div>
+    {view.showGame && <div className="sd-update-row">
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M8 1h4v2h3v2h2v3h2v2h-2v8H3v-8H1V8h2V5h2V3h3Z" />
+        <path fill="var(--roof)" d="M8 3h4v2h3v2h1v2H4V7h1V5h3Z" />
+        <path fill="var(--barn)" d="M5 10h10v7h-2v-5H7v5H5Z" />
+        <path fill="var(--light)" d="M9 5h2v2H9Z" />
+      </svg>
+      <div><strong>游戏组件</strong>{control && <span>目标 Control <b className="sd-update-number">{control}</b></span>}</div>
+      <span className={`sd-update-label is-${game[1]}`}>{game[0]}</span>
+    </div>}
+  </div>
+}
+
+type ContentProps = { data: PanelUpdateContextValue; view: UpdateCenterState; admin: boolean }
+
+function ProgressAndScope({ view, admin, impactInNotice }: Omit<ContentProps, 'data'> & { impactInNotice: boolean }) {
+  const { step, focus, progress, guidance, hasPlan } = view
+  const recovery = step === 'history' || step === 'recover'
+  const stale = step === 'expired' || step === 'changed'
+  const showPlan = focus && !stale && (step === 'confirm' || step === 'running' || recovery)
+  const paused = step === 'blocked'
+  return <>
+    {guidance && <section className="sd-update-guidance" role={paused ? 'alert' : 'status'}
+      aria-label={step === 'history' ? '历史全栈恢复' : undefined}>
+      <p>{guidance}</p>
+      {step === 'running' && <div className="sd-update-progress">
+        <progress aria-label="升级进度" max="100" value={progress > 0 && progress < 100 ? progress : undefined} />
+        {progress > 0 && progress < 100 && <small>{progress}%</small>}
+      </div>}
+    </section>}
+    {showPlan && <FullStackUpgradePanel plan={focus} confirming={step === 'confirm'} impactInNotice={impactInNotice} />}
+    {admin && (recovery || hasPlan) && !view.ownPlan && <p className="sd-update-warning">请由发起这次升级的管理员继续操作。</p>}
+    {step !== 'history' && <WorldSetup installs={view.installs} firstStarts={view.firstStarts} canOpen={admin && step === 'complete'} />}
+  </>
+}
+
+function UpdateErrors({ data, view }: Omit<ContentProps, 'admin'>) {
+  const { updateDryRun: dry, updateApply: apply } = data
+  const failedDry = view.dryMatches && (dry?.phase === 'failed' || dry?.phase === 'unsupported')
+  const errors = new Set([
+    data.updateError || data.updateStatus?.checkError,
+    view.dryMatches || view.available ? data.updateDryRunError : null,
+    failedDry && (dry.error || dry.capability.reason),
+    data.updateApplyError,
+    view.rolledBack && '上次更新失败，已恢复原面板。',
+    (view.rolledBack || apply?.phase === 'rollback_failed') && apply?.error,
+    data.fullStackError,
+    view.focus?.error || view.scopeFailed && data.fullStackUpgrade?.error,
+    view.needsConsent && view.missingNotice && '升级提醒不完整，请重新检查后再确认。',
+  ].filter(Boolean))
+  return errors.size > 0 ? <div className="sd-update-error" role="alert">
+    {Array.from(errors, message => <p key={String(message)}>{message}</p>)}
+  </div> : null
+}
+
+function UpdateActions({ data, view, admin, accepted }: ContentProps & { accepted: boolean }) {
+  const [confirmPanel, setConfirmPanel] = useState(false)
+  const { step, focus, busy, ownPlan, canWrite, target, eligible } = view
+  const digest = data.updateStatus?.noticeDigest
+  const readFailed = data.updateError || data.updateApplyError || data.updateDryRunError || data.fullStackError || view.missingNotice
+  const refresh = <button type="button" className="sd-update-refresh" disabled={data.updateChecking || data.updateDryRunChecking || data.fullStackBusy} onClick={() => void data.refreshUpdateStatus(true)}>
+    <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M13 5A6 6 0 1 0 15 10M14 1v5H9" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+    {data.updateChecking ? '检查中…' : readFailed ? '刷新状态' : '检查面板更新'}
+  </button>
+  if (admin && step === 'running' && data.updateDryRunError && ['starting', 'running'].includes(data.updateDryRun?.phase || '')) return refresh
+  if (!admin || step === 'running') return <button type="button" onClick={data.closeUpdateDialog}>关闭</button>
+  if (step === 'history' || step === 'recover') return <button type="button" className="sd-update-apply-button"
+    disabled={!ownPlan || busy || data.fullStackReadPending} onClick={() => { if (focus) void data.recoverFullStack(focus) }}>
+    {step === 'history' ? '继续恢复历史事务' : '继续恢复'}
+  </button>
+  if (step === 'panel' && confirmPanel && accepted) return <div role="alertdialog" aria-labelledby="sd-update-confirm-title" className="sd-update-footer-confirm">
+    <p id="sd-update-confirm-title">确认更新面板至 {withVersionPrefix(target)} 并重启？</p>
+    <div className="sd-update-actions">
+      <button type="button" autoFocus onClick={() => setConfirmPanel(false)}>取消</button>
+      <button type="button" className="sd-update-apply-button" disabled={!canWrite || !eligible}
+        onClick={() => { setConfirmPanel(false); void data.applyUpdate(digest) }}>确认更新</button>
+    </div>
+  </div>
+  const cancel = view.hasPlan && focus && ownPlan
+    ? <button type="button" disabled={busy || data.fullStackReadPending} onClick={() => void data.cancelFullStack(focus)}>取消本次准备</button> : null
+  return <>
+    {cancel || refresh}
+    {cancel && readFailed && step === 'confirm' && !canWrite && refresh}
+    {step === 'environment' && <button type="button" className="sd-update-apply-button" disabled={!canWrite}
+      onClick={() => void data.runUpdateDryRun(target)}>检查升级环境</button>}
+    {step === 'panel' && <button type="button" className="sd-update-apply-button" disabled={!accepted || !canWrite || !eligible}
+      onClick={() => setConfirmPanel(true)}>更新面板</button>}
+    {(step === 'scope' || step === 'expired' && ownPlan) && <button type="button" className="sd-update-apply-button"
+      disabled={!canWrite || !eligible} onClick={() => void data.prepareFullStack(target)}>{step === 'expired' ? '重新检查升级范围' : '检查升级范围'}</button>}
+    {step === 'confirm' && focus && ownPlan && <button type="button" className="sd-update-apply-button"
+      disabled={!accepted || !canWrite || !eligible} onClick={() => void data.confirmFullStack(digest, focus)}>
+      {focus.continuation && !focus.groups.length ? '确认检查结果' : '确认范围并升级'}
+    </button>}
+    {step === 'complete' && view.coordinated && <button type="button" disabled={!canWrite}
+      onClick={() => void data.prepareFullStack(target)}>重新检查游戏组件</button>}
+  </>
+}
+
+function DialogContent({ data, view, admin }: ContentProps) {
+  const [acknowledged, setAcknowledged] = useState(false)
+  const { needsConsent, requiresNotice, missingNotice, step } = view
+  const visible = view.notices.filter(notice => notice.level === 'danger' || step === 'blocked'
+    || notice.level === 'warning' && !notice.requiresConfirmation
+    || needsConsent && (notice.requiresConfirmation || notice.level === 'warning' || view.current === '0.7.3' || !view.notices.some(item => item.requiresConfirmation)))
+  const impactInNotice = visible.some(({ message }) => message.includes('保存') && message.includes('备份') && message.includes('断开'))
+  const accepted = !requiresNotice || acknowledged && !missingNotice
+  return <>
+    <div className="sd-update-center-body">
+      <VersionRows view={view} />
+      <ProgressAndScope view={view} admin={admin} impactInNotice={impactInNotice} />
+      <UpdateErrors view={view} data={data} />
+      {visible.length > 0 && <section className="sd-update-notices" aria-label="重要提示">
+        <NoticeList items={visible} />
+        {needsConsent && requiresNotice && !missingNotice && <label className="sd-update-ack">
+          <input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} />
+          我已阅读并理解以上重要提示
+        </label>}
+      </section>}
+      <UpdateRecords data={data} additionalNotices={view.notices.filter(notice => !visible.includes(notice))} />
+    </div>
+    <footer className="sd-update-center-footer sd-update-actions">
+      <UpdateActions data={data} view={view} admin={admin} accepted={accepted} />
+    </footer>
+  </>
 }
 
 export function UpdateDetailsDialog({ user }: { user: CurrentUser }) {
   const data = usePanelUpdate()
   const theme = data.updateTheme ?? 'day'
   const card = useRef<HTMLElement>(null)
-  const [confirm, setConfirm] = useState(false)
-  const [acknowledged, setAcknowledged] = useState('')
-  const status = data.updateStatus
-  const apply = data.updateApply
-  const surface = panelUpdateSurface(status, apply, data.versionInfo)
-  const admin = user.role === 'admin'
-  const active = isPanelUpdateActive(apply)
-  const gameUpgrade = hasGameUpgradeFlow(data.versionInfo, data.fullStackUpgrade, status)
-  const content = status?.content
-  const noticesAccepted = !status?.noticeDigest || acknowledged === status.noticeDigest
-  const ready = status?.checkStatus === 'ok' && !content?.blocked
-  const dryRun = data.updateDryRun
-  const scopedUpgrade = gameUpgrade && !dryRun?.capability.conversionRequired
-  const environmentReady = dryRun?.phase === 'succeeded' && dryRun.targetVersion.replace(/^v/, '') === surface.targetVersion.replace(/^v/, '')
-  const busy = data.updateDryRunChecking || dryRun?.phase === 'starting' || dryRun?.phase === 'running' || active || data.updateApplyStarting
-  const canApply = ready && noticesAccepted && canStartPanelUpdate(user, status, dryRun, apply)
-  const phase = apply?.fullStack?.phase || apply?.phase || ''
-  const progress = apply?.fullStack?.progress ?? apply?.progress ?? 0
-  const panelRecord = data.panelApplyRecord?.phase === 'succeeded' ? data.panelApplyRecord : null
-  const runtimeStage = apply?.phase === 'succeeded' ? apply.fullStack : undefined
-  const waitingForScope = runtimeStage?.errorCode === 'legacy_full_stack_confirmation_required'
-  const finishedGameCheck = runtimeStage?.phase === 'not_needed'
-  const historicalRecovery = data.historicalFullStackRecovery
-  const completedGameUpgrade = currentGameUpgradeComplete(apply,data.fullStackUpgrade,data.versionInfo?.version || '',historicalRecovery)
-  const installationRequired = data.fullStackUpgrade?.installationRequiredInstances ?? []
-  const firstStartRequired = data.fullStackUpgrade?.firstStartRequiredInstances ?? []
-  const authorizedGameUpgrade = Boolean(data.fullStackUpgrade?.authorizedAt && !['succeeded', 'failed_safe', 'panel_failed_rolled_back'].includes(data.fullStackUpgrade.phase))
-  const newAuthorization = !authorizedGameUpgrade && Boolean(status?.updateAvailable || scopedUpgrade && !completedGameUpgrade)
-  const visibleNotices = content?.notices?.filter(notice => newAuthorization || content?.blocked || notice.level === 'danger' || notice.level === 'warning' && !notice.requiresConfirmation) || []
-  const showScope = admin && scopedUpgrade && !completedGameUpgrade && (authorizedGameUpgrade || !content?.blocked && (!status?.updateAvailable || environmentReady))
-  const hasGameScope = showScope && Boolean(data.fullStackUpgrade)
-  const showProgress = active || apply && !['succeeded', 'not_needed'].includes(phase) && !(hasGameScope && runtimeStage?.phase === 'failed_safe')
-  const showPanelAction = admin && status?.updateAvailable && !active && !content?.blocked && (!scopedUpgrade || !environmentReady)
-  const releaseTitle = content?.title?.replace(/^v?\d+\.\d+\.\d+\s*[·：:-]\s*/, '')
+  const view = updateCenterState(data, user)
   const close = data.closeUpdateDialog
 
   useEffect(() => {
@@ -61,96 +163,28 @@ export function UpdateDetailsDialog({ user }: { user: CurrentUser }) {
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); close() }
       if (event.key !== 'Tab') return
-      const controls = Array.from(card.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), summary, [tabindex="0"]') || [])
+      const controls = Array.from(card.current?.querySelectorAll<HTMLElement>('button:enabled, a[href], input:enabled, summary, [tabindex="0"]') || [])
+        .filter(control => control.getClientRects().length > 0)
       const first = controls[0]
       const last = controls[controls.length - 1]
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === card.current)) { event.preventDefault(); last?.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+      const outside = !card.current?.contains(document.activeElement)
+      if (event.shiftKey && (outside || document.activeElement === first || document.activeElement === card.current)) { event.preventDefault(); last?.focus() }
+      else if (!event.shiftKey && (outside || document.activeElement === last)) { event.preventDefault(); first?.focus() }
     }
     document.addEventListener('keydown', keyboard)
     return () => { document.body.style.overflow = previousOverflow; document.removeEventListener('keydown', keyboard); previous?.focus() }
   }, [close])
 
-  const progressCard = apply ? <section className={'sd-update-apply sd-update-apply--' + apply.phase} aria-live="polite">
-    <div><strong>{runtimeStage?.phase === 'failed_safe' ? '上次游戏组件更新未完成' : panelUpdatePhaseLabel(phase, apply.fullStack?.errorCode)}</strong>{active ? <span>{progress}%</span> : null}</div>
-    {runtimeStage ? <p>当前面板 {withVersionPrefix(surface.currentVersion)}</p> : <p>{withVersionPrefix(apply.fromVersion)} → {withVersionPrefix(apply.toVersion)}</p>}
-    {active ? <progress max="100" value={progress} /> : null}
-    {waitingForScope ? <p>面板更新已完成。游戏组件的检查和确认在下方单独进行。</p> : apply.fullStack?.result || apply.result ? <p>{apply.fullStack?.result || apply.result}</p> : null}
-    {apply.fullStack?.error || apply.error ? <p className="sd-update-error">{apply.fullStack?.error || apply.error}</p> : null}
-  </section> : null
-
   return <div className={`sd-update-overlay is-${theme}`} onMouseDown={event => { if (event.target === event.currentTarget) close() }}>
     <section ref={card} tabIndex={-1} className={`sd-update-dialog sd-update-center is-${theme}`} data-theme={theme} role="dialog" aria-modal="true" aria-labelledby="sd-update-dialog-title">
       <header className="sd-update-dialog-head">
-        <div className="sd-update-title"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 2h2v2h2v2h2v2h-4v6H9V8H5V6h2V4h2ZM3 13h2v3h10v-3h2v5H3Z" /></svg><h2 id="sd-update-dialog-title">更新中心</h2></div>
-        <button type="button" className="sd-update-close" onClick={close} aria-label="关闭更新中心"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2h2v2h2v2h2V4h2V2h2v2h-2v2h-2v2h2v2h2v2h-2v-2h-2v-2H8v2H6v2H4v-2h2v-2h2V6H6V4H4Z" /></svg></button>
+        <h2 id="sd-update-dialog-title">更新中心</h2>
+        <button type="button" className="sd-update-close" onClick={close} aria-label="关闭更新中心">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3 3 10 10m0-10L3 13" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+        </button>
       </header>
-      <div className="sd-update-center-body">
-      <div className="sd-update-version-path">
-        <div><span>当前版本</span><strong>{withVersionPrefix(surface.currentVersion)}</strong></div>
-        {status?.updateAvailable ? <><span aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 3h2v2h2v2h2v2h2v2h-2v2h-2v2h-2v2h-2v-6H2V9h8Z" /></svg></span><div><span>{content?.blocked ? '暂缓升级' : '可升级版本'}</span><strong>{withVersionPrefix(surface.targetVersion)}</strong></div></> : <span className="sd-update-current-state">{content?.blocked ? '暂缓升级' : status?.checkStatus === 'ok' ? '已是最新版本' : '等待检查'}</span>}
-      </div>
-      <section className="sd-update-release-notes" aria-label="本次更新">
-        <h3>{releaseTitle || (status?.updateAvailable ? '本次更新' : status?.checkStatus === 'ok' ? '当前版本更新内容' : '检查可用更新')}</h3>
-        {content?.summary ? <p>{content.summary}</p> : null}
-        {content?.changes?.length ? <ul>{content.changes.map((change, index) => <li key={index}>{change}</li>)}</ul> : content?.notes ? <p className="sd-update-notes-text">{content.notes}</p> : <p>此版本暂未提供详细更新说明。</p>}
-        {status?.updateAvailable && surface.targetVersion.replace(/^v/, '') === '0.7.3' ? <p className="sd-update-route">完成此升级准备版本后，可继续更新游戏大版本。</p> : null}
-        {status?.releaseUrl ? <a href={status.releaseUrl} target="_blank" rel="noreferrer">查看完整更新说明 ↗</a> : null}
-      </section>
-      {visibleNotices.length ? <section className="sd-update-notices" aria-label="重要提示">
-        <h3>升级提醒</h3>
-        {visibleNotices.map((notice, index) => <div key={index} className={'sd-update-notice sd-update-notice--' + notice.level}><strong>{notice.title}</strong><p>{notice.message}</p></div>)}
-        {admin && newAuthorization && status?.noticeDigest ? <label className="sd-update-ack"><input type="checkbox" checked={noticesAccepted} onChange={event => setAcknowledged(event.target.checked ? status.noticeDigest || '' : '')} />我已阅读并理解以上重要提示</label> : null}
-      </section> : null}
-      {content?.blocked ? <p className="sd-update-error" role="alert">此版本暂缓升级，请按照重要提示处理并等待后续通知。</p> : null}
-      {status?.checkError || data.updateError ? <p className="sd-update-error" role="alert">{status?.checkError || data.updateError}</p> : null}
-      {showProgress ? progressCard : null}
-      {historicalRecovery ? <section className="sd-update-dry-run" aria-label="历史全栈恢复"><strong>历史目标 {withVersionPrefix(historicalRecovery.panel.version)} 需要恢复</strong><p>先恢复该次已授权事务，再检查当前版本的升级范围。</p><button type="button" className="sd-update-apply-button" disabled={data.fullStackBusy || historicalRecovery.actorId !== user.id} onClick={() => void data.recoverFullStack(historicalRecovery)}>继续恢复历史事务</button>{historicalRecovery.actorId !== user.id ? <p>请由原授权管理员继续恢复。</p> : null}</section> : null}
-      {showScope ? <FullStackUpgradePanel compact hideActions /> : null}
-      {environmentReady && status?.updateAvailable && !active ? <p className="sd-update-environment-result">升级环境检查通过</p> : null}
-      {data.updateDryRunError || data.updateApplyError ? <p className="sd-update-error" role="alert">{data.updateDryRunError || data.updateApplyError}</p> : null}
-      {completedGameUpgrade && (finishedGameCheck || !data.fullStackUpgrade?.authorizedAt) ? <p className="sd-update-environment-result" role="status">{installationRequired.length || firstStartRequired.length ? '游戏迁移范围检查完成。以下世界可继续安装或首次启动。' : runtimeStage?.result || '当前游戏组件已是目标版本，无需迁移。'}</p> : null}
-      {installationRequired.length ? <section className="sd-update-dry-run" aria-label="待完成的游戏安装">
-        <h3>继续安装星露谷</h3>
-        <p>这些世界的首次安装尚未完成。进入原世界可使用已保存的凭据重试安装。</p>
-        <ul>{installationRequired.map(instance => <li key={instance.id}>
-          {admin && !active && !authorizedGameUpgrade && !historicalRecovery
-            ? <a href={routeToPath('install', undefined, instance.id)}>继续安装 · {instance.name}</a>
-            : <span>{instance.name} · 等待管理员继续安装</span>}
-        </li>)}</ul>
-      </section> : null}
-      {firstStartRequired.length ? <section className="sd-update-dry-run" aria-label="等待首次启动的世界">
-        <h3>游戏已安装</h3>
-        <p>首次启动时将同步运行组件。请进入世界完成存档设置并启动服务器。</p>
-        <ul>{firstStartRequired.map(instance => <li key={instance.id}>
-          {admin && !active && !authorizedGameUpgrade && !historicalRecovery
-            ? <a href={routeToPath('overview', undefined, instance.id)}>进入世界 · {instance.name}</a>
-            : <span>{instance.name} · 等待首次启动</span>}
-        </li>)}</ul>
-      </section> : null}
-      {panelRecord ? <details className="sd-update-history"><summary>上次面板升级已完成 · {withVersionPrefix(panelRecord.toVersion)}</summary>
-        <p>{withVersionPrefix(panelRecord.fromVersion)} → {withVersionPrefix(panelRecord.toVersion)}</p>
-        {panelRecord.result ? <p>{panelRecord.result}</p> : null}
-        {completedGameUpgrade && data.fullStackUpgrade?.authorizedAt ? <FullStackUpgradePanel readOnly compact /> : null}
-        {completedGameUpgrade && admin && !status?.updateAvailable && data.versionInfo?.runtimeUpgrade?.requiresScopeConfirmation ? <button type="button" className="sd-update-environment" disabled={data.fullStackBusy} onClick={() => void data.prepareFullStack(data.versionInfo?.version || '')}>重新检查游戏组件更新</button> : null}
-      </details> : null}
-      <details className="sd-update-technical"><summary>版本与诊断详情</summary>
-        <dl className="sd-update-details"><div><dt>发布时间</dt><dd>{date(status?.publishedAt)}</dd></div><div><dt>最近检查</dt><dd>{date(status?.checkedAt)}</dd></div><div><dt>构建提交</dt><dd>{status?.currentCommit || data.versionInfo?.commit || '—'}</dd></div><div><dt>升级环境</dt><dd>{dryRun?.capability.reason || '尚未检查'}</dd></div></dl>
-        {data.rawFullStackUpgrade && data.rawFullStackUpgrade !== data.fullStackUpgrade ? <dl className="sd-update-details"><div><dt>历史全栈目标</dt><dd>{withVersionPrefix(data.rawFullStackUpgrade.panel.version)}</dd></div><div><dt>历史操作状态</dt><dd>{data.rawFullStackUpgrade.errorCode === 'administrator_cancelled' ? '准备已取消' : data.rawFullStackUpgrade.phase}</dd></div></dl> : null}
-        {dryRun?.error ? <p>{dryRun.error}</p> : null}
-        {dryRun?.logs.map((log, index) => <p key={index}>{log.message}</p>)}
-        {apply?.logs.map((log, index) => <p key={index}>{log.message}</p>)}
-      </details>
-      </div>
-      <footer className="sd-update-center-footer">
-        {admin ? <button type="button" className="sd-update-refresh" disabled={data.updateChecking || active} onClick={() => void data.refreshUpdateStatus(true)}>{data.updateChecking ? '检查中…' : '重新检查'}</button> : <span>请联系管理员执行升级</span>}
-        {showScope ? <FullStackUpgradeActions compact noticeDigest={noticesAccepted ? status?.noticeDigest : undefined} noticesAccepted={noticesAccepted} /> : showPanelAction ? confirm ? <div role="alertdialog" aria-labelledby="sd-update-confirm-title" className="sd-update-footer-confirm">
-          <p id="sd-update-confirm-title">确认升级并重启面板？</p>
-          <div className="sd-update-actions"><button type="button" className="sd-update-dismiss" onClick={() => setConfirm(false)}>取消</button><button type="button" className="sd-update-apply-button" disabled={!canApply || busy} onClick={() => { setConfirm(false); void data.applyUpdate(status?.noticeDigest) }}>确认升级</button></div>
-        </div> : <button type="button" className="sd-update-apply-button" disabled={!ready || !noticesAccepted || busy || environmentReady && !canApply} onClick={() => { if (!environmentReady) void data.runUpdateDryRun(surface.targetVersion); else setConfirm(true) }}>
-          {busy ? '正在检查升级环境…' : environmentReady ? '立即升级' : '检查并准备升级'}
-        </button> : active ? <span>升级进行中…</span> : null}
-      </footer>
+      {/* Consent and the final prompt belong to the displayed target and plan only. */}
+      <DialogContent key={view.consentKey} data={data} view={view} admin={user.role === 'admin'} />
     </section>
   </div>
 }

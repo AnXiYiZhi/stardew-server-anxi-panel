@@ -747,7 +747,7 @@ export function StardewPanel({
   const topbarSaveName = activeSave?.farmName || activeSave?.name || activeSaveName || '选择存档'
   const topbarSaveTime = topbarSaveTimeLabel(activeSave)
   const topbarSaveTitle = topbarSaveTime ? `${topbarSaveName}：${topbarSaveTime}` : topbarSaveName
-  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, versionInfo)
+  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, versionInfo, dashboardData)
   const topbarVersion = updateSurface.topbarText === 'vdev' ? '开发版本' : updateSurface.topbarText
   const topbarStateLabel = topbarStatusText(instanceState?.state, dashboardData.loading)
   const topbarStatusDotClass = topbarStatusDotClassName(instanceState?.state, dashboardData.loading)

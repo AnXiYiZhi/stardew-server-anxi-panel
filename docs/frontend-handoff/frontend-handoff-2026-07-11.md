@@ -1,3 +1,10 @@
+## 2026-12-22 更新中心简化接手
+
+- `UpdateDetailsDialog.tsx`、`update-center-state.ts` 和 `FullStackUpgradePanel.tsx` 显示面板版本、游戏组件目标、受影响世界与当前步骤。`UpdateRecords.tsx` 收起更新说明和诊断。主操作随阶段切换，已授权恢复优先。游戏库、桌面和移动端概览同步区分待检查、待确认和待恢复。
+- `PanelUpdateProvider.tsx` 与 `useFullStackUpgrade.ts` 处理只读核验、服务端拒绝后的原计划和管理员身份。对应 `GET /api/version`、`/api/system/update` 及其 `dry-run`、`apply`、`full-stack`。可选字段缺失时只显示已取得的目标。
+- 本地执行 `frontend` 的 32 个测试脚本及生产构建。`test:upgrade-entry` 覆盖 48 个入口场景并运行 `test:panel-recovery`，`test:full-stack-lifecycle` 覆盖 20 个生命周期场景。Chrome 无头测试使用模拟接口，检查日夜主题、320 像素宽度、长世界名、键盘和重复提交。官网 `maintain/update.md` 澄清 v0.8.6 手工确认流程，`npm --prefix website run docs:build` 通过。
+- 下次验证需分别记录面板实际版本、游戏组操作和世界加载版本。勿把「目标 Control」或模拟接口的成功当作真实世界已切换。
+
 ## 2026-12-22 v0.8.6 发布与官网接手
 
 - [候选 51045849211](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211) 用时 27 分 11 秒，[正式提升 51051557221](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221) 用时 1 分 38 秒。三仓版本与 `latest` 共用 `sha256:03922953d6a8f471f010a096e9e8d66ba0e3558d43cd617f6e465c1d4092ee27`。 发布无失败重试。已通过生产前端、桌面和手机回档、官网构建、0.8.5 Web 升级和回滚。独立最老版本步骤跳过，26 项专项没有单独候选回执，按所有者签核记录。完整门禁与资源清理见[发布记录](../09-image-build.md)。

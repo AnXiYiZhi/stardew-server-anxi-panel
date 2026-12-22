@@ -30,6 +30,13 @@ func TestVersionExposesEmbeddedRuntimeUpgradePolicy(t *testing.T) {
 	if body.RuntimeUpgrade == nil || *body.RuntimeUpgrade != want {
 		t.Fatalf("public release policy differs from the embedded target: %+v", body.RuntimeUpgrade)
 	}
+	manifest, err := sjconfig.BuiltInRuntimeStackManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body.RuntimeUpgrade.ControlVersion == "" || body.RuntimeUpgrade.ControlVersion != manifest.Control.Version {
+		t.Fatal("public Control target must follow the embedded manifest without requiring an installed world")
+	}
 }
 
 func TestVersionRuntimeUpgradeTargetsTheLoadedPatch(t *testing.T) {

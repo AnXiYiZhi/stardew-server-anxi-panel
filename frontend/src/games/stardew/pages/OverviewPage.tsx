@@ -99,7 +99,7 @@ export function OverviewPage({ user, instanceId, instanceState, onNavigate, dash
   const hasPendingApproval = onlinePlayers.some(isPendingApproval)
   const canApprove = isAdmin && isRunning && passwordStatus?.enabled === true && passwordStatus.passwordBridgeAvailable === true
   const approveTargetAvailable = onlinePlayers.some((player) => player.uniqueMultiplayerId === approveTarget?.uniqueMultiplayerId && isPendingApproval(player))
-  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, dashboardData.versionInfo)
+  const updateSurface = panelUpdateSurface(dashboardData.updateStatus, dashboardData.updateApply, dashboardData.versionInfo, dashboardData)
   const currentPanelVersion = updateSurface.currentVersion || '—'
 
   useEffect(() => {
