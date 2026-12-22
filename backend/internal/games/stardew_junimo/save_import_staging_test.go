@@ -21,7 +21,7 @@ func writeImportSourceFixture(t *testing.T, root, saveName, mainBytes string) st
 	if err := os.WriteFile(filepath.Join(dir, saveName), []byte(mainBytes), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "SaveGameInfo"), []byte("info:"+mainBytes), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "SaveGameInfo"), []byte("<Farmer/>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "extra.dat"), []byte("extra:"+mainBytes), 0o600); err != nil {
@@ -299,7 +299,8 @@ func TestImportStagingWithoutActiveSaveDoesNotOverwriteBootstrapCollision(t *tes
 func TestImportStagingPreimportRestoresAndSurvivesCleanup(t *testing.T) {
 	dataDir := t.TempDir()
 	op := "50112233445566778899aabbccddeeff"
-	createOwnedImportJournalFixture(t, dataDir, op, "restore-me")
+	const original = "<SaveGame><name>restore-me</name></SaveGame>"
+	createOwnedImportJournalFixture(t, dataDir, op, original)
 	if err := prepareImportStaging(dataDir, op); err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +320,7 @@ func TestImportStagingPreimportRestoresAndSurvivesCleanup(t *testing.T) {
 		t.Fatalf("restore name=%q err=%v", name, err)
 	}
 	main, err := os.ReadFile(filepath.Join(savesDir(dataDir), "Saves", name, name))
-	if err != nil || string(main) != "restore-me" {
+	if err != nil || string(main) != original {
 		t.Fatalf("restored bytes=%q err=%v", main, err)
 	}
 	if err := PruneAutoGameDayBackups(dataDir, "Imported_123", 1); err != nil {

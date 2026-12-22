@@ -16,10 +16,15 @@ type isolatedDockerExecutor struct {
 	ExecDocker
 	targetImage     string
 	allowedImageRMs map[string]bool
+	duringPull      func(context.Context)
+	observeVersion  func(context.Context, string) string
 }
 
 func (e isolatedDockerExecutor) Run(ctx context.Context, args ...string) error {
 	if len(args) == 2 && args[0] == "pull" && args[1] == e.targetImage {
+		if e.duringPull != nil {
+			e.duringPull(ctx)
+		}
 		return nil
 	}
 	// Keep the integration project isolated: production performs a
@@ -31,21 +36,26 @@ func (e isolatedDockerExecutor) Run(ctx context.Context, args ...string) error {
 	if len(args) == 3 && args[0] == "image" && args[1] == "rm" && !e.allowedImageRMs[args[2]] {
 		return nil
 	}
-	copyArgs := append([]string(nil), args...)
-	if len(copyArgs) > 0 && copyArgs[0] == "compose" && containsArg(copyArgs, "up") {
-		for i := range copyArgs {
-			if copyArgs[i] == "always" {
-				copyArgs[i] = "never"
-			}
-		}
-	}
-	return e.ExecDocker.Run(ctx, copyArgs...)
+	return e.ExecDocker.Run(ctx, args...)
 }
 func (e isolatedDockerExecutor) Output(ctx context.Context, args ...string) (string, error) {
-	return e.ExecDocker.Output(ctx, args...)
+	result, err := e.ExecDocker.Output(ctx, args...)
+	if err == nil && e.observeVersion != nil && len(args) == 5 && args[0] == "exec" && args[4] == "http://127.0.0.1:8090/api/version" {
+		result = e.observeVersion(ctx, result)
+	}
+	return result, err
 }
 
 func TestDockerIntegrationRealPanelCandidateUpgrade(t *testing.T) {
+	runRealPanelCutover(t, false)
+}
+
+func TestDockerIntegrationRealPanelCutoverRollback(t *testing.T) {
+	runRealPanelCutover(t, true)
+}
+
+func runRealPanelCutover(t *testing.T, rollback bool) {
+	t.Helper()
 	fromImage := strings.TrimSpace(os.Getenv("ANXI_PANEL_UPGRADE_FROM_IMAGE"))
 	fromVersion := strings.TrimSpace(os.Getenv("ANXI_PANEL_UPGRADE_FROM_VERSION"))
 	targetImage := strings.TrimSpace(os.Getenv("ANXI_PANEL_UPGRADE_TARGET_IMAGE"))
@@ -143,19 +153,63 @@ func TestDockerIntegrationRealPanelCandidateUpgrade(t *testing.T) {
 		ExecDocker: ExecDocker{}, targetImage: targetImage,
 		allowedImageRMs: map[string]bool{},
 	}
-	if err := RunApply(context.Background(), ApplyOptions{
+	accepted, rejected := false, false
+	if rollback {
+		// No credentials, cookies or response bodies leave the isolated project.
+		post := func(ctx context.Context, body string) string {
+			cmd := exec.CommandContext(ctx, "docker", "exec", "-i", panelContainer, "curl",
+				"-sS", "--max-time", "8", "-o", "/dev/null", "-w", "%{http_code}",
+				"-H", "Content-Type: application/json", "--data-binary", "@-", "http://127.0.0.1:8090/api/setup/admin")
+			cmd.Stdin = strings.NewReader(body)
+			raw, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("setup probe failed: %v", err)
+			}
+			return strings.TrimSpace(string(raw))
+		}
+		executor.duringPull = func(ctx context.Context) {
+			// This is a real committed write after the first backup.
+			pass := "fixture-only-" + suffix
+			code := post(ctx, fmt.Sprintf("{\"username\":\"admin\",\"password\":%q,\"confirmPassword\":%q}", pass, pass))
+			if code != "200" && code != "201" {
+				t.Fatalf("write during pull returned %s", code)
+			}
+			accepted = true
+		}
+		executor.observeVersion = func(ctx context.Context, version string) string {
+			if rejected {
+				return version
+			}
+			if !strings.Contains(version, targetVersion) {
+				t.Fatal("did not reach target Panel")
+			}
+			if code := post(ctx, "{}"); code != "503" {
+				t.Fatalf("write before verification returned %s", code)
+			}
+			rejected = true
+			// Inject a failed version check only after the real replacement
+			// has opened SQLite and served its own health/version endpoints.
+			return fmt.Sprintf("{\"version\":%q}", fromVersion)
+		}
+	}
+	applyErr := RunApply(context.Background(), ApplyOptions{
 		FromVersion: fromVersion, TargetVersion: targetVersion,
 		CurrentImage: fromImage, OriginalDigest: digest,
 		CurrentContainer: panelContainer, ComposeProject: project, ComposeService: "panel",
 		ComposeFile: composeFile, StateFile: stateFile, BackupDir: backupDir,
 		DatabaseRelative: "panel.db", DataDir: dataDir,
 		HealthTimeout: 90 * time.Second, PollInterval: time.Second, Executor: executor,
-	}); err != nil {
+	})
+	status, err := store.Read()
+	if err != nil {
 		t.Fatal(err)
 	}
-	status, err := store.Read()
-	if err != nil || status.Phase != PhaseSucceeded || status.SelectedImage != targetImage {
-		t.Fatalf("unexpected apply status: status=%+v err=%v", status, err)
+	if rollback {
+		if applyErr == nil || !accepted || !rejected || status.Phase != PhaseFailedRolledBack || status.ErrorCode != CodeVersionMismatch {
+			t.Fatalf("did not verify cutover and rollback: accepted=%t rejected=%t phase=%s code=%s err=%v", accepted, rejected, status.Phase, status.ErrorCode, applyErr)
+		}
+	} else if applyErr != nil || status.Phase != PhaseSucceeded || status.SelectedImage != targetImage {
+		t.Fatalf("unexpected apply result: phase=%s code=%s err=%v", status.Phase, status.ErrorCode, applyErr)
 	}
 	gameIDAfter, err := exec.Command("docker", "inspect", "--format", "{{.Id}}", gameContainer).Output()
 	if err != nil || strings.TrimSpace(string(gameIDAfter)) != strings.TrimSpace(string(gameIDBefore)) {
@@ -166,7 +220,7 @@ func TestDockerIntegrationRealPanelCandidateUpgrade(t *testing.T) {
 		t.Fatalf("upgraded panel lost its SQLite database: bytes=%d err=%v", len(databaseAfter), err)
 	}
 	setupStatus, err := executor.Output(context.Background(), "exec", panelContainer, "wget", "-qO-", "http://127.0.0.1:8090/api/setup/status")
-	if err != nil || !strings.Contains(setupStatus, `"initialized":false`) {
+	if err != nil || !strings.Contains(setupStatus, fmt.Sprintf("\"initialized\":%t", rollback)) {
 		t.Fatalf("upgraded panel cannot query preserved SQLite state: response=%q err=%v", setupStatus, err)
 	}
 	unknownStatus, err := executor.Output(context.Background(), "exec", panelContainer, "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "http://127.0.0.1:8090/wp-login.php")
@@ -272,12 +326,8 @@ func TestDockerIntegrationApplyUsesIsolatedComposeProject(t *testing.T) {
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(backupDir, "panel.db"), []byte("isolated-db-backup"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, "panel.db"), []byte("isolated-db-current"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixtureDB(t, filepath.Join(backupDir, "panel.db"), "preflight")
+	writeFixtureDB(t, filepath.Join(dataDir, "panel.db"), "isolated-db-current")
 	stateFile := filepath.Join(dataDir, "updater", "apply-status.json")
 	stateStore := NewApplyStateStore(stateFile)
 	now := time.Now().UTC()
@@ -413,12 +463,8 @@ func TestDockerIntegrationFailedApplyRollsBackWithoutImageCleanup(t *testing.T) 
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(backupDir, "panel.db"), []byte("rollback-database"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, "panel.db"), []byte("migrated-database"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixtureDB(t, filepath.Join(backupDir, "panel.db"), "preflight")
+	writeFixtureDB(t, filepath.Join(dataDir, "panel.db"), "rollback-database")
 	stateFile := filepath.Join(dataDir, "updater", "apply-status.json")
 	store := NewApplyStateStore(stateFile)
 	now := time.Now().UTC()
@@ -447,8 +493,8 @@ func TestDockerIntegrationFailedApplyRollsBackWithoutImageCleanup(t *testing.T) 
 	if inspectErr != nil || strings.TrimSpace(string(panelImage)) != oldImage {
 		t.Fatalf("old panel was not restored: image=%q err=%v", panelImage, inspectErr)
 	}
-	database, err := os.ReadFile(filepath.Join(dataDir, "panel.db"))
-	if err != nil || string(database) != "rollback-database" {
+	database := readFixtureDB(t, filepath.Join(dataDir, "panel.db"))
+	if database != "rollback-database" {
 		t.Fatalf("database rollback failed: %q err=%v", database, err)
 	}
 }
@@ -506,6 +552,11 @@ func TestDockerIntegrationNewPanelReconcilesPreviousHelperCleanup(t *testing.T) 
 	}
 
 	dataDir := t.TempDir()
+	// Pending apply state intentionally prevents fresh-install detection.
+	// Initialize the empty fixture before simulating the old helper's receipt.
+	if err := RecordBridgeReady(dataDir, releaseVersion, true); err != nil {
+		t.Fatal(err)
+	}
 	store := NewApplyStateStore(filepath.Join(dataDir, "updater", "apply-status.json"))
 	originalID, err := ExecDocker{}.Output(context.Background(), "image", "inspect", "--format", "{{.Id}}", oldImage)
 	if err != nil {

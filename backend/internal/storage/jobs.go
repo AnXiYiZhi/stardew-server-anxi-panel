@@ -91,9 +91,11 @@ type CreateJobParams struct {
 }
 
 type ListJobsFilter struct {
-	UserID  int64
-	IsAdmin bool
-	Limit   int
+	UserID     int64
+	IsAdmin    bool
+	Limit      int
+	InstanceID string
+	BeforeID   string
 }
 
 type ListActiveJobsFilter struct {
@@ -356,18 +358,35 @@ func (s *Store) ListJobs(ctx context.Context, filter ListJobsFilter) ([]Job, err
 		limit = 50
 	}
 
-	query := `
-		SELECT id, type, display_name, status, target_type, target_id, created_by, created_at, started_at, finished_at, error_message, payload, updated_at
-		FROM jobs
-	`
+	// Scope first, then limit terminal history. Active jobs are included
+	// independently on the first page and cannot be crowded out by history.
+	query := `WITH visible AS NOT MATERIALIZED (
+	SELECT rowid AS ordinal, id, created_at, status FROM jobs WHERE 1=1`
 	args := []any{}
 	if !filter.IsAdmin {
-		query += `WHERE created_by = ?
-	`
+		query += " AND created_by = ?"
 		args = append(args, filter.UserID)
 	}
-	query += `ORDER BY created_at DESC LIMIT ?`
+	if filter.InstanceID != "" {
+		query += " AND target_type = 'instance' AND target_id = ?"
+		args = append(args, filter.InstanceID)
+	}
+	query += `
+), history AS (
+	SELECT ordinal FROM visible WHERE status NOT IN ('queued', 'running')`
+	if filter.BeforeID != "" {
+		query += " AND (created_at, ordinal) < (SELECT created_at, ordinal FROM visible WHERE id = ?)"
+		args = append(args, filter.BeforeID)
+	}
+	query += ` ORDER BY created_at DESC, ordinal DESC LIMIT ?
+)
+		SELECT id, type, display_name, status, target_type, target_id, created_by, created_at, started_at, finished_at, error_message, payload, updated_at
+FROM jobs WHERE rowid IN (SELECT ordinal FROM history`
 	args = append(args, limit)
+	if filter.BeforeID == "" {
+		query += " UNION ALL SELECT ordinal FROM visible WHERE status IN ('queued', 'running')"
+	}
+	query += ") ORDER BY created_at DESC, rowid DESC"
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -456,7 +475,10 @@ func (s *Store) ClearJobErrorLogs(ctx context.Context) (int64, int64, error) {
 	}
 	defer rollback(tx)
 
-	logResult, err := tx.ExecContext(ctx, `DELETE FROM job_logs WHERE level = ?`, JobLogLevelError)
+	// Active writers allocate MAX(sequence)+1. Never remove their high-water
+	// mark while a client may still resume from that sequence.
+	logResult, err := tx.ExecContext(ctx, `DELETE FROM job_logs WHERE level = ?
+		AND job_id IN (SELECT id FROM jobs WHERE status IN ('succeeded','failed','canceled'))`, JobLogLevelError)
 	if err != nil {
 		return 0, 0, fmt.Errorf("delete error job logs: %w", err)
 	}
@@ -468,7 +490,7 @@ func (s *Store) ClearJobErrorLogs(ctx context.Context) (int64, int64, error) {
 	messageResult, err := tx.ExecContext(ctx, `
 		UPDATE jobs
 		SET error_message = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-		WHERE error_message IS NOT NULL
+WHERE error_message IS NOT NULL AND status IN ('succeeded','failed','canceled')
 	`)
 	if err != nil {
 		return 0, 0, fmt.Errorf("clear job error messages: %w", err)

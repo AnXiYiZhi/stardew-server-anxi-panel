@@ -1,3 +1,4 @@
+from fnmatch import fnmatchcase
 import importlib.util
 import json
 import subprocess
@@ -13,6 +14,23 @@ SPEC.loader.exec_module(POLICY)
 
 
 class ReleasePolicyTests(unittest.TestCase):
+    def test_candidate_paths_cover_frontend_production_inputs(self):
+        workflow = (ROOT / ".github/workflows/release-candidate.yml").read_text(encoding="utf-8")
+        paths = workflow.split("    paths:\n", 1)[1].split("  workflow_dispatch:", 1)[0]
+        patterns = [json.loads(line.strip()[2:]) for line in paths.splitlines() if line.strip().startswith("- ")]
+
+        def triggers(path):
+            # The last matching inclusion/exclusion wins for these exact and ** patterns.
+            included = False
+            for pattern in patterns:
+                if fnmatchcase(path, pattern.removeprefix("!")):
+                    included = not pattern.startswith("!")
+            return included
+
+        self.assertTrue(triggers("frontend/src/api.ts"))
+        self.assertTrue(triggers("frontend/scripts/precompress.mjs"))
+        self.assertFalse(triggers("frontend/scripts/test-panel-recovery.mjs"))
+
     def test_version_order_ignores_latest_pointer(self):
         self.assertEqual("v0.10.0", max(["v0.7.3", "v0.9.0", "v0.10.0"], key=POLICY.version))
 

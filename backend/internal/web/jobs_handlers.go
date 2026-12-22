@@ -18,7 +18,8 @@ import (
 )
 
 type jobsResponse struct {
-	Jobs []jobResponse `json:"jobs"`
+	Jobs       []jobResponse `json:"jobs"`
+	NextBefore string        `json:"nextBefore,omitempty"`
 }
 
 type jobDetailResponse struct {
@@ -74,10 +75,13 @@ func (s *server) handleJobs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	const historyLimit = 50
 	jobsList, err := s.jobs.List(r.Context(), storage.ListJobsFilter{
-		UserID:  session.User.ID,
-		IsAdmin: session.User.Role == auth.RoleAdmin,
-		Limit:   50,
+		UserID:     session.User.ID,
+		IsAdmin:    session.User.Role == auth.RoleAdmin,
+		Limit:      historyLimit + 1,
+		InstanceID: strings.TrimSpace(r.URL.Query().Get("instanceId")),
+		BeforeID:   strings.TrimSpace(r.URL.Query().Get("before")),
 	})
 	if err != nil {
 		s.logger.Error("failed to list jobs", "error", err)
@@ -85,7 +89,16 @@ func (s *server) handleJobs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := jobsResponse{Jobs: make([]jobResponse, 0, len(jobsList))}
+	historyCount, lastHistory := 0, ""
 	for _, job := range jobsList {
+		if isTerminalJobStatus(job.Status) {
+			if historyCount == historyLimit {
+				response.NextBefore = lastHistory
+				continue
+			}
+			historyCount++
+			lastHistory = job.ID
+		}
 		response.Jobs = append(response.Jobs, makeJobResponse(job))
 	}
 	writeJSON(w, http.StatusOK, response)
@@ -349,7 +362,7 @@ func (s *server) handleCancelJob(w http.ResponseWriter, r *http.Request, jobID s
 }
 
 func (s *server) handleJobStream(w http.ResponseWriter, r *http.Request, jobID string) {
-	_, job, ok := s.loadReadableJob(w, r, jobID)
+	_, _, ok := s.loadReadableJob(w, r, jobID)
 	if !ok {
 		return
 	}
@@ -370,51 +383,73 @@ func (s *server) handleJobStream(w http.ResponseWriter, r *http.Request, jobID s
 		}
 	}
 	if queryAfter := strings.TrimSpace(r.URL.Query().Get("after")); queryAfter != "" {
-		if parsed, err := strconv.ParseInt(queryAfter, 10, 64); err == nil && parsed >= 0 {
+		if parsed, err := strconv.ParseInt(queryAfter, 10, 64); err == nil && parsed > after {
 			after = parsed
 		}
 	}
 
-	logs, err := s.jobs.Logs(r.Context(), jobID, after, 1000)
-	if err != nil {
-		s.logger.Error("failed to replay job logs", "job_id", jobID, "error", err)
-		return
-	}
-	for _, logLine := range logs {
-		writeSSE(w, "log", strconv.FormatInt(logLine.Sequence, 10), makeJobLogResponse(logLine))
-	}
-	flusher.Flush()
-
-	if isTerminalJobStatus(job.Status) {
-		writeSSE(w, "finished", "", makeJobResponse(job))
-		flusher.Flush()
-		return
-	}
-
+	// The bounded channel is a wake-up signal. SQLite orders the log and
+	// retains terminal state even if a slow reader loses the finished event.
 	events, unsubscribe := s.jobs.Subscribe(jobID)
 	defer unsubscribe()
+	ctx := r.Context()
+	replay := func() bool {
+		const pageSize = 1000
+		for {
+			logs, err := s.jobs.Logs(ctx, jobID, after, pageSize)
+			if err != nil {
+				if ctx.Err() == nil {
+					s.logger.Error("failed to replay job logs", "job_id", jobID, "error", err)
+				}
+				return false
+			}
+			for _, logLine := range logs {
+				if ctx.Err() != nil || !writeSSE(w, "log", strconv.FormatInt(logLine.Sequence, 10), makeJobLogResponse(logLine)) {
+					return false
+				}
+				after = logLine.Sequence
+			}
+			if len(logs) < pageSize {
+				return true
+			}
+			flusher.Flush()
+		}
+	}
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
 	for {
+		if !replay() {
+			return
+		}
+		flusher.Flush()
+		job, err := s.jobs.Get(ctx, jobID)
+		if err != nil {
+			return
+		}
+		if isTerminalJobStatus(job.Status) {
+			// The final append may have committed while the replay was flushing.
+			if replay() {
+				writeSSE(w, "finished", "", makeJobResponse(job))
+				flusher.Flush()
+			}
+			return
+		}
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
 		case <-heartbeat.C:
-			writeSSE(w, "ping", "", map[string]bool{"ok": true})
-			flusher.Flush()
-		case event, ok := <-events:
-			if !ok {
+			if !writeSSE(w, "ping", "", map[string]bool{"ok": true}) {
 				return
 			}
-			if event.Log != nil {
-				writeSSE(w, "log", strconv.FormatInt(event.Log.Sequence, 10), makeJobLogResponse(*event.Log))
-			}
-			if event.Job != nil && event.Type == jobs.EventFinished {
-				writeSSE(w, "finished", "", makeJobResponse(*event.Job))
-				flusher.Flush()
+		case _, open := <-events:
+			if !open {
 				return
 			}
-			flusher.Flush()
+			// Coalesce only notifications already queued. A concurrent append
+			// after this point can still wake the next iteration.
+			for n := len(events); n > 0; n-- {
+				<-events
+			}
 		}
 	}
 }
@@ -441,16 +476,18 @@ func (s *server) loadReadableJob(w http.ResponseWriter, r *http.Request, jobID s
 	return session, job, true
 }
 
-func writeSSE(w http.ResponseWriter, event string, id string, payload any) {
-	if id != "" {
-		_, _ = fmt.Fprintf(w, "id: %s\n", id)
-	}
-	_, _ = fmt.Fprintf(w, "event: %s\n", event)
+func writeSSE(w http.ResponseWriter, event string, id string, payload any) bool {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		data = []byte(`{"error":"encode_failed"}`)
+		return false
 	}
-	_, _ = fmt.Fprintf(w, "data: %s\n\n", data)
+	if id != "" {
+		if _, err := fmt.Fprintf(w, "id: %s\n", id); err != nil {
+			return false
+		}
+	}
+	_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data)
+	return err == nil
 }
 
 func parseOptionalIntQuery(w http.ResponseWriter, r *http.Request, key string, fallback int64) (int64, bool) {

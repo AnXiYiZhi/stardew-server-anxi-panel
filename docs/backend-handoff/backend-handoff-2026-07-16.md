@@ -1,3 +1,12 @@
+## 2026-12-22 审查整改后端接手
+
+1. `cmd/panel/main.go` 把同一升级服务交给 Web 和任务管理器。切换时共享写入锁覆盖 HTTP 处理和后台任务终态。助手持有独立执行锁，等待已受理写入完成，确认停止后用 `internal/storage/backup.go` 创建最终快照。`internal/updater/cutover.go`、`apply_helper.go` 和 `deploy/migrate-fnos.sh` 处理切换、验收和回退。不要把拉取前的在线副本当作最终回滚点。
+2. `service.go`、`state_lock.go` 和 `reconcile.go` 处理启动回执丢失、旧清理条件写回和遗留任务。状态异常时先保留 `updater/apply-status.json` 及对应 `backups/<updateId>/`。核对容器名、标签、运行镜像 ID、部署文件和终态回执。无法确认时人工核验，不删锁文件、不直接重放 apply。Windows 轮询与替换共用旁路锁文件，独立进程读取不会占住待替换的 JSON。
+3. `stardew_junimo/backup_restore.go` 在停服前解包校验，切换失败保留原档。失败备份事件查 `save-events/failed` 与面板日志。不得用同一份现有文件补造多个历史游戏日。Mod 恢复失败时查看 `.mod-update-backup-*/recovery.json` 与 `original`，先核对 ID 和物理位置。玩家同步脚本需重新生成包才包含新的卸载保护。
+4. `internal/web/restart_schedule_handlers.go` 对不可信人数拒绝关服，日志与任务接口按 [联调文档](../06-integration.md) 检查。任务详情中不把异步受理等同于完成，已知任务从列表消失时仍按 ID 核对。
+5. 已以临时 SQLite、Linux Go 回归、五包定向竞态检测、Windows 定向测试、隔离 Docker 和 Chrome 验证。Windows 并发写入、清理、迟到回执与状态替换相关测试连续 20 轮通过。新助手的额外 Docker 回归在拉取期间通过 HTTP 创建管理员，随后触发版本验收失败，确认回滚后管理员仍存在。来源兼容与正式候选边界见 [镜像构建记录](../09-image-build.md)。
+6. `internal/updater/docker_cli.go` 的 `DrainComposeProbes` 由 `cmd/panel` 在关闭 HTTP 前启动。排查探测残留时先核对创建、停机信号、启动和销毁的事件顺序。`TestComposeProbe*` 覆盖并发、拒绝新调用和超时。隔离 Docker 将探测停在 create 与 start 之间再向 Panel 发 SIGTERM，已确认探测先回收、Panel 随后正常退出。强制杀进程没有同等保障。
+
 ## 2026-11-16 0.8.5 安全导入入口兼容
 
 0.8.4 现场运行与期望 Junimo 版本均为 `1.5.0-preview.140`，`junimoVersionMatches=true`，但前端旧 `.125` 后缀判断禁用了存档上传。`frontend/src/games/stardew/save-import.ts` 现精确允许完整 `.125/.140` 版本，与后端 `save_import_transaction.go` 的 `supportsTransactionalImportVersion` 一致。版本未知、空值、简写、自定义后缀和显式不匹配继续拒绝；没有整份诊断时沿用原界面行为，服务端仍逐项校验请求。

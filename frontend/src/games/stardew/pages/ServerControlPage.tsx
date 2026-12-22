@@ -798,7 +798,7 @@ export function ServerControlPage({ user, instanceState, dashboardData, onNaviga
                       checked={scheduleDraft.skipIfPlayersOnline}
                       onChange={(e) => setScheduleDraft({ ...scheduleDraft, skipIfPlayersOnline: e.target.checked })}
                     />
-                    如果仍有玩家在线则跳过本次关闭
+                    有玩家在线或无法确认人数时，跳过本次关闭
                   </label>
                 </div>
 

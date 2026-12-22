@@ -23,6 +23,13 @@ func (s *ApplyStateStore) Path() string               { return s.path }
 func (s *ApplyStateStore) Read() (ApplyStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	guard, err := lockUpdateReader(s.path)
+	if err != nil {
+		return ApplyStatus{}, err
+	}
+	if guard != nil {
+		defer guard.Close()
+	}
 	return s.readLocked()
 }
 
@@ -47,6 +54,11 @@ func (s *ApplyStateStore) readLocked() (ApplyStatus, error) {
 func (s *ApplyStateStore) Write(status ApplyStatus) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	guard, err := lockUpdateFile(s.path, false)
+	if err != nil {
+		return err
+	}
+	defer guard.Close()
 	return s.writeLocked(status)
 }
 
@@ -54,6 +66,11 @@ func (s *ApplyStateStore) Write(status ApplyStatus) error {
 func (s *ApplyStateStore) CompareAndSwap(expected, replacement ApplyStatus) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	guard, err := lockUpdateFile(s.path, false)
+	if err != nil {
+		return false, err
+	}
+	defer guard.Close()
 	actual, err := s.readLocked()
 	if err != nil {
 		return false, err

@@ -15,6 +15,50 @@ import (
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/storage"
 )
 
+func TestJobHoldsMutationLeaseThroughTerminalWrite(t *testing.T) {
+	_, store, closeStore := newJobsTestManager(t)
+	defer closeStore()
+	released := make(chan struct{})
+	manager := NewGuardedManager(store, nil, func() (func(), error) {
+		return func() { close(released) }, nil
+	})
+	finish := make(chan struct{})
+	spec := Spec{
+		Type: "drain", TargetType: "instance", TargetID: storage.DefaultInstanceID,
+		Run: func(ctx context.Context, _ *Context) error {
+			select {
+			case <-finish:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+	}
+	job, err := manager.Start(context.Background(), spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-released:
+		t.Fatal("lease released while runner was active")
+	default:
+	}
+	close(finish)
+	select {
+	case <-released:
+	case <-time.After(5 * time.Second):
+		t.Fatal("job did not release its lease")
+	}
+	if saved, err := store.GetJob(context.Background(), job.ID); err != nil || saved.Status != storage.JobStatusSucceeded {
+		t.Fatal("job released lease before terminal storage")
+	}
+	closed := errors.New("admission closed")
+	guarded := NewGuardedManager(store, nil, func() (func(), error) { return nil, closed })
+	if _, err := guarded.Start(context.Background(), spec); !errors.Is(err, closed) {
+		t.Fatal("new job admitted during cutover")
+	}
+}
+
 func TestManagerMarksSuccessfulAndFailedJobs(t *testing.T) {
 	manager, store, closeStore := newJobsTestManager(t)
 	defer closeStore()

@@ -89,6 +89,7 @@ export type JobLog = {
 
 export type JobsResponse = {
   jobs: Job[]
+  nextBefore?: string
 }
 
 export type ControlCommandStatus = 'queued' | 'running' | 'succeeded' | 'dispatched' | 'failed' | 'expired' | 'unknown'

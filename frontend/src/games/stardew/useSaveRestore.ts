@@ -1,9 +1,11 @@
-import { useState } from 'react'
-import { ApiError, restoreSaveBackup } from '../../api'
-import { errorMessage } from '../../core/helpers'
-import type { BackupInfo, SaveInfo } from '../../types'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, getJob, restoreSaveBackup } from '../../api'
+import { errorMessage, isTerminalJobStatus } from '../../core/helpers'
+import type { BackupInfo, Job, SaveInfo } from '../../types'
 
 type SaveRestoreOptions = {
+  instanceId: string
+  jobs: Job[]
   saves: SaveInfo[]
   isAdmin: boolean
   isRunning: boolean
@@ -14,10 +16,12 @@ type SaveRestoreOptions = {
   onSavesChanged?: () => void
   loadSaves: () => Promise<void>
   loadBackups: () => Promise<void>
-  clearBackupMessage: () => void
+  clearBackupMessage?: () => void
 }
 
 export function useSaveRestore({
+  instanceId,
+  jobs,
   saves,
   isAdmin,
   isRunning,
@@ -33,37 +37,92 @@ export function useSaveRestore({
   const [restoreBackup, setRestoreBackup] = useState<BackupInfo | null>(null)
   const [restoreNeedsOverwrite, setRestoreNeedsOverwrite] = useState(false)
   const [restoreError, setRestoreError] = useState('')
+  const submitting = useRef(false)
+  const [submittedJobId, setSubmittedJobId] = useState('')
+  const [jobError, setJobError] = useState('')
+  const [recovered, setRecovered] = useState<Job | null>(null)
+  const submitted = jobs.find(job => job.id === submittedJobId && job.targetType === 'instance' && job.targetId === instanceId)
+    ?? (recovered?.id === submittedJobId ? recovered : null)
+  const activeRestore = jobs.some(job => job.targetId === instanceId && job.operation === 'restore_restart' && !isTerminalJobStatus(job.status))
+  const restorePending = activeRestore || Boolean(submittedJobId && !submitted)
+  const restoreBlocked = busy || !isAdmin || restorePending
+
+  // A job can disappear from the dashboard between acceptance and the
+  // next refresh. Only read its exact ID. Never resubmit on a lost result.
+  useEffect(() => {
+    if (!submittedJobId || submitted) return
+    const controller = new AbortController()
+    const unavailable = () => {
+      setJobError('回档任务已不可查。请先核对存档和服务器状态，避免重复提交。')
+      setSubmittedJobId('')
+    }
+    const read = async () => {
+      try {
+        const { job } = await getJob(submittedJobId, controller.signal)
+        if (controller.signal.aborted) return
+        if (job.id !== submittedJobId || job.targetType !== 'instance' || job.targetId !== instanceId || job.operation !== 'restore_restart') {
+          unavailable()
+          return
+        }
+        if (isTerminalJobStatus(job.status)) {
+          setRecovered(job)
+          return
+        }
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          unavailable()
+          return
+        }
+      }
+      timer = window.setTimeout(read, 10_000)
+    }
+    let timer = window.setTimeout(read, 3_000)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [instanceId, submittedJobId, submitted])
+
+  useEffect(() => {
+    if (!submitted || !isTerminalJobStatus(submitted.status)) return
+    setSubmittedJobId('')
+    setRecovered(null)
+    if (submitted.status !== 'succeeded') setJobError(submitted.errorMessage || '回档未完成，请查看任务日志。')
+    void loadBackups()
+    void loadSaves()
+  }, [submitted, loadBackups, loadSaves])
 
   function openRestoreDialog(backup: BackupInfo) {
+    if (restoreBlocked || submitting.current) return
+    setJobError('')
     setRestoreBackup(backup)
     setRestoreNeedsOverwrite(saves.some((save) => save.name === backup.saveName))
     setRestoreError('')
   }
 
   function cancelRestoreDialog() {
+    if (submitting.current) return
     setRestoreBackup(null)
     setRestoreNeedsOverwrite(false)
     setRestoreError('')
   }
 
   async function handleRestoreConfirmed(overwrite: boolean) {
-    if (!restoreBackup) return
+    if (!restoreBackup || restoreBlocked || submitting.current) return
+    submitting.current = true
     setBusy(true)
     setRestoreError('')
-    clearBackupMessage()
     try {
-      const result = await restoreSaveBackup(restoreBackup.name, overwrite, isRunning)
+      clearBackupMessage?.()
+      const result = await restoreSaveBackup(restoreBackup.name, overwrite, isRunning, instanceId)
       setRestoreBackup(null)
       setRestoreNeedsOverwrite(false)
       if (result.jobId) {
-        // Server was running: stop -> restore -> start submitted as one job.
-        // Let the existing job-polling/SSE machinery drive save/state refresh
-        // once it finishes, instead of reloading immediately (the restore
-        // itself hasn't happened yet at this point).
+        setSubmittedJobId(result.jobId)
         onJobStarted(result.jobId)
       } else {
-        await loadSaves()
-        await loadBackups()
+        await Promise.all([loadSaves(), loadBackups()])
         onStateRefresh()
         onSavesChanged?.()
       }
@@ -75,15 +134,12 @@ export function useSaveRestore({
         setRestoreError(errorMessage(error))
       }
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
 
   const restoreSaveExists = restoreBackup ? saves.some((save) => save.name === restoreBackup.saveName) : false
-  // 回档相关按钮（列表行入口和弹窗内提交）都不再因服务器运行中禁用——确认后
-  // 会自动停止服务器、完成回档，再重新启动服务器（见 handleRestoreConfirmed
-  // 的 autoRestart），而不是给一个只有 hover 才看得到说明的禁用按钮。
-  const restoreBlocked = busy || !isAdmin
 
   return {
     restoreBackup,
@@ -91,6 +147,8 @@ export function useSaveRestore({
     restoreError,
     restoreSaveExists,
     restoreBlocked,
+    restorePending,
+    restoreJobError: jobError,
     openRestoreDialog,
     cancelRestoreDialog,
     handleRestoreConfirmed,

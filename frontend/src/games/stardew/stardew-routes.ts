@@ -71,6 +71,7 @@ export type StardewDashboardData = {
   refreshMods: () => Promise<void>
   refreshPlayers: () => Promise<void>
   refreshJobs: () => Promise<void>
+  trackJob: (jobId: string) => void
   refreshHealth: () => Promise<void>
   applyHealthDiagnostics: (health: HealthDiagnosticsResponse) => void
   refreshInviteCode: () => Promise<void>

@@ -1649,7 +1649,7 @@ func rollbackImportedMods(dataDir string, imported []registry.ModInfo, logger *s
 		if folder == "" {
 			continue
 		}
-		if err := sj.DeleteMod(dataDir, folder); err != nil && logger != nil {
+		if err := sj.RollbackImportedMod(dataDir, imported[i]); err != nil && logger != nil {
 			logger.Warn("rollback imported mod after batch upload failure", "instance", instanceID, "mod", folder, "error", err)
 		}
 	}

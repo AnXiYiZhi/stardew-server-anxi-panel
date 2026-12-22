@@ -1268,6 +1268,41 @@ type controlPlayersFile struct {
 	} `json:"players"`
 }
 
+// PlayersForShutdown bypasses presentation caches and character filtering.
+// Never synthesize a fresh timestamp or an empty roster for missing data.
+func (d *Driver) PlayersForShutdown(ctx context.Context, instance registry.Instance) (*PlayersResult, error) {
+	if instance.State != storage.InstanceStateRunning {
+		return nil, fmt.Errorf("服务器尚未就绪")
+	}
+	raw, err := os.ReadFile(filepath.Join(controlDir(instance.DataDir), "players.json"))
+	if err == nil {
+		var file controlPlayersFile
+		if err := json.Unmarshal(raw, &file); err != nil {
+			return nil, err
+		}
+		if file.Players == nil || file.UpdatedAt == "" || file.SaveID == "" {
+			return nil, fmt.Errorf("玩家快照不完整")
+		}
+		if active := GetActiveSaveName(instance.DataDir); active != "" && active != file.SaveID {
+			return nil, fmt.Errorf("玩家快照与当前存档不一致")
+		}
+		count := len(file.Players)
+		return &PlayersResult{InstanceID: instance.ID, State: instance.State, Source: "smapi_control", UpdatedAt: file.UpdatedAt, OnlineCount: &count}, nil
+	}
+	if !os.IsNotExist(err) {
+		return nil, err
+	}
+	info, err := runCommand(ctx, d, instance, CommandRequest{Command: "info"}, true)
+	if err != nil {
+		return nil, err
+	}
+	if info == nil || info.ExitCode != 0 {
+		return nil, fmt.Errorf("实时在线人数查询失败")
+	}
+	parsed := ParsePlayersFromInfo(info.Output)
+	return &PlayersResult{InstanceID: instance.ID, State: instance.State, Source: "junimo_info", OnlineCount: parsed.OnlineCount, Players: parsed.Players, UpdatedAt: time.Now().UTC().Format(time.RFC3339Nano)}, nil
+}
+
 func readPlayersFromControl(dataDir string) (controlPlayersSnapshot, bool) {
 	raw, err := os.ReadFile(filepath.Join(controlDir(dataDir), "players.json"))
 	if err != nil {

@@ -285,7 +285,7 @@ func readModInfo(modPath, folderName string) registry.ModInfo {
 		return info
 	}
 
-	info.UniqueID = m.UniqueID
+	info.UniqueID = strings.TrimSpace(m.UniqueID)
 	info.Name = m.Name
 	info.Version = m.Version
 	info.Author = m.Author
@@ -494,11 +494,15 @@ func FindModByUniqueID(dataDir, uniqueID string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	key := normalizeModUniqueID(uniqueID)
+	if key == "" {
+		return "", nil
+	}
 	for _, m := range mods {
 		if m.BuiltIn {
 			continue
 		}
-		if strings.EqualFold(strings.TrimSpace(m.UniqueID), strings.TrimSpace(uniqueID)) {
+		if normalizeModUniqueID(m.UniqueID) == key {
 			return m.FolderName, nil
 		}
 	}
@@ -609,7 +613,7 @@ func uploadModZip(dataDir, zipPath string, opts uploadModZipOptions) ([]registry
 		}
 		physicalMods = ApplyNexusMetadataToMods(dataDir, physicalMods)
 		for _, mod := range physicalMods {
-			if !mod.BuiltIn && strings.EqualFold(strings.TrimSpace(mod.UniqueID), opts.replaceUniqueID) {
+			if !mod.BuiltIn && normalizeModUniqueID(mod.UniqueID) == normalizeModUniqueID(opts.replaceUniqueID) {
 				replaceTarget = mod
 				break
 			}
@@ -686,12 +690,13 @@ func uploadModZip(dataDir, zipPath string, opts uploadModZipOptions) ([]registry
 		}
 
 		// Check for duplicate UniqueID within this ZIP.
-		if prev, dup := seenUniqueIDs[info.UniqueID]; dup {
+		key := normalizeModUniqueID(info.UniqueID)
+		if prev, dup := seenUniqueIDs[key]; dup {
 			return nil, fmt.Errorf("ZIP contains duplicate UniqueID %q in %q and %q", info.UniqueID, prev, dir.FolderName)
 		}
-		seenUniqueIDs[info.UniqueID] = dir.FolderName
+		seenUniqueIDs[key] = dir.FolderName
 
-		if opts.replaceUniqueID != "" && !strings.EqualFold(strings.TrimSpace(info.UniqueID), opts.replaceUniqueID) {
+		if opts.replaceUniqueID != "" && key != normalizeModUniqueID(opts.replaceUniqueID) {
 			return nil, fmt.Errorf("更新包包含非目标 Mod %q（UniqueID %q），只允许替换 %q", info.Name, info.UniqueID, opts.replaceUniqueID)
 		}
 
@@ -709,12 +714,14 @@ func uploadModZip(dataDir, zipPath string, opts uploadModZipOptions) ([]registry
 			}
 		}
 
-		// Check target directory doesn't already exist.
-		dest := filepath.Join(root, dir.FolderName)
-		if _, err := os.Stat(dest); err == nil {
-			if opts.replaceUniqueID == "" || !strings.EqualFold(dir.FolderName, replaceTarget.FolderName) {
-				return nil, fmt.Errorf("mod folder %q already exists", dir.FolderName)
-			}
+		// The panel addresses mods by folder in both roots. A collision in the
+		// other root would hide one mod and make rollback ambiguous.
+		occupied, err := physicalModRoot(dataDir, dir.FolderName)
+		if err != nil {
+			return nil, err
+		}
+		if occupied != "" && (opts.replaceUniqueID == "" || occupied != root || dir.FolderName != replaceTarget.FolderName) {
+			return nil, fmt.Errorf("mod folder %q already exists", dir.FolderName)
 		}
 
 		candidates = append(candidates, modCandidate{
@@ -732,6 +739,13 @@ func uploadModZip(dataDir, zipPath string, opts uploadModZipOptions) ([]registry
 		if opts.expectedVersion != "" && !strings.EqualFold(normalizeRuntimeModVersion(candidate.info.Version), normalizeRuntimeModVersion(opts.expectedVersion)) {
 			return nil, &RemoteModVersionMismatchError{Expected: opts.expectedVersion, Actual: []string{candidate.info.Version}}
 		}
+		physicalRoot, err := physicalModRoot(dataDir, replaceTarget.FolderName)
+		if err != nil {
+			return nil, err
+		}
+		if physicalRoot != root {
+			return nil, fmt.Errorf("原 Mod 所在目录已变化，已中止更新")
+		}
 		oldPath := filepath.Join(root, replaceTarget.FolderName)
 		newPath := filepath.Join(root, candidate.folderName)
 		stagedPath := filepath.Join(td, candidate.sourcePath)
@@ -741,41 +755,18 @@ func uploadModZip(dataDir, zipPath string, opts uploadModZipOptions) ([]registry
 			if err := copyFile(oldConfigPath, newConfigPath); err != nil {
 				return nil, fmt.Errorf("保留旧 Mod 配置失败: %w", err)
 			}
+		} else if !os.IsNotExist(oldConfigErr) {
+			return nil, fmt.Errorf("无法核对旧 Mod 配置: %w", oldConfigErr)
 		}
-
-		backupRoot, err := os.MkdirTemp(filepath.Dir(root), ".mod-update-backup-")
+		var installed []registry.ModInfo
+		err = publishModUpdate(oldPath, newPath, stagedPath, replaceTarget.UniqueID, func() error {
+			updated := readModInfo(newPath, candidate.folderName)
+			var writeErr error
+			installed, writeErr = recordModInstallTimes(dataDir, []registry.ModInfo{updated}, time.Now())
+			return writeErr
+		})
 		if err != nil {
-			return nil, fmt.Errorf("创建 Mod 更新备份目录失败: %w", err)
-		}
-		defer func() { _ = os.RemoveAll(backupRoot) }()
-		backupPath := filepath.Join(backupRoot, replaceTarget.FolderName)
-		if err := os.Rename(oldPath, backupPath); err != nil {
-			return nil, fmt.Errorf("备份旧 Mod 失败: %w", err)
-		}
-		restoreOld := func() error {
-			_ = os.RemoveAll(newPath)
-			if err := os.Rename(backupPath, oldPath); err != nil {
-				return fmt.Errorf("恢复旧 Mod 失败: %w", err)
-			}
-			return nil
-		}
-		if err := os.Rename(stagedPath, newPath); err != nil {
-			if copyErr := copyDir(stagedPath, newPath); copyErr != nil {
-				_ = os.RemoveAll(newPath)
-				if restoreErr := restoreOld(); restoreErr != nil {
-					return nil, fmt.Errorf("换入新版 Mod 失败: %v；%w", copyErr, restoreErr)
-				}
-				return nil, fmt.Errorf("换入新版 Mod 失败，旧版已恢复: %w", copyErr)
-			}
-		}
-
-		updated := readModInfo(newPath, candidate.folderName)
-		installed, err := recordModInstallTimes(dataDir, []registry.ModInfo{updated}, time.Now())
-		if err != nil {
-			if restoreErr := restoreOld(); restoreErr != nil {
-				return nil, fmt.Errorf("持久化 Mod 安装时间失败: %v；%w", err, restoreErr)
-			}
-			return nil, fmt.Errorf("持久化 Mod 安装时间失败，旧版已恢复: %w", err)
+			return nil, err
 		}
 		if candidate.folderName != replaceTarget.FolderName {
 			_ = deleteModInstallTimes(dataDir, []string{replaceTarget.FolderName})
@@ -846,7 +837,7 @@ func uploadModZip(dataDir, zipPath string, opts uploadModZipOptions) ([]registry
 }
 
 func isSMAPIBundledSupportMod(mod registry.ModInfo) bool {
-	_, ok := smapiBundledSupportUniqueIDs[strings.ToLower(strings.TrimSpace(mod.UniqueID))]
+	_, ok := smapiBundledSupportUniqueIDs[normalizeModUniqueID(mod.UniqueID)]
 	return ok
 }
 
@@ -876,7 +867,7 @@ func QuarantineSMAPIBundledDuplicates(dataDir string) ([]string, error) {
 		}
 		info := readModInfo(filepath.Join(runtimeRoot, entry.Name()), entry.Name())
 		if info.ParseError == "" && isSMAPIBundledSupportMod(info) {
-			runtimeIDs[strings.ToLower(strings.TrimSpace(info.UniqueID))] = struct{}{}
+			runtimeIDs[normalizeModUniqueID(info.UniqueID)] = struct{}{}
 		}
 	}
 	if len(runtimeIDs) == 0 {
@@ -897,7 +888,7 @@ func QuarantineSMAPIBundledDuplicates(dataDir string) ([]string, error) {
 			continue
 		}
 		info := readModInfo(filepath.Join(root, entry.Name()), entry.Name())
-		id := strings.ToLower(strings.TrimSpace(info.UniqueID))
+		id := normalizeModUniqueID(info.UniqueID)
 		if info.ParseError != "" || !isSMAPIBundledSupportMod(info) {
 			continue
 		}
@@ -1110,7 +1101,7 @@ func isModsCollectionRoot(name string) bool {
 func modPackageKey(mods []registry.ModInfo) string {
 	identities := make([]string, 0, len(mods))
 	for _, mod := range mods {
-		identity := strings.ToLower(strings.TrimSpace(mod.UniqueID))
+		identity := normalizeModUniqueID(mod.UniqueID)
 		if identity == "" {
 			identity = strings.ToLower(strings.TrimSpace(mod.FolderName))
 		}
@@ -1255,8 +1246,22 @@ func DeleteMod(dataDir, modID string) error {
 	if err != nil {
 		return err
 	}
-	for _, folder := range folders {
-		if err := deleteModFolder(dataDir, folder); err != nil {
+	// Authorize the entire bundle before deleting its first member.
+	roots := make([]string, len(folders))
+	for i, folder := range folders {
+		if folder == controlModFolderName {
+			return fmt.Errorf("built-in mod %q cannot be deleted", folder)
+		}
+		roots[i], err = physicalModRoot(dataDir, folder)
+		if err != nil {
+			return err
+		}
+		if roots[i] == "" {
+			return fmt.Errorf("Mod %q does not exist", folder)
+		}
+	}
+	for i, folder := range folders {
+		if _, err := deleteModFolderFromRoot(roots[i], folder); err != nil {
 			return err
 		}
 	}
@@ -1301,24 +1306,107 @@ func resolveModDeleteFolders(dataDir, targetFolder string) ([]string, error) {
 	return folders, nil
 }
 
-func deleteModFolder(dataDir, folderName string) error {
-	if folderName == controlModFolderName {
-		return fmt.Errorf("built-in mod %q cannot be deleted", controlModFolderName)
+// Complete the potentially cross-filesystem copy before moving the
+// original. Only the final, no-replace renames touch the installed folders.
+func publishModUpdate(oldPath, newPath, stagedPath, uniqueID string, record func() error) error {
+	root := filepath.Dir(oldPath)
+	work, err := os.MkdirTemp(filepath.Dir(root), ".mod-update-backup-")
+	if err != nil {
+		return fmt.Errorf("创建 Mod 更新备份目录失败: %w", err)
 	}
-	if err := ValidateModName(folderName); err != nil {
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.RemoveAll(work)
+		}
+	}()
+	next := filepath.Join(work, "next")
+	if err := renameImportNoReplace(stagedPath, next); err != nil {
+		if !isImportCrossDeviceError(err) {
+			return fmt.Errorf("准备新版 Mod 失败: %w", err)
+		}
+		if err := copyDir(stagedPath, next); err != nil {
+			return fmt.Errorf("复制新版 Mod 失败: %w", err)
+		}
+	}
+	metadata, err := json.Marshal(map[string]string{
+		"uniqueID": uniqueID, "root": filepath.Base(root), "oldFolder": filepath.Base(oldPath), "newFolder": filepath.Base(newPath), "original": "original",
+	})
+	if err != nil {
 		return err
 	}
-	deleted := false
-	for _, root := range []string{modsDir(dataDir), disabledModsDir(dataDir)} {
-		ok, err := deleteModFolderFromRoot(root, folderName)
-		if err != nil {
-			return err
+	if err := os.WriteFile(filepath.Join(work, "recovery.json"), metadata, 0600); err != nil {
+		return fmt.Errorf("记录 Mod 恢复位置失败: %w", err)
+	}
+	original := filepath.Join(work, "original")
+	if err := renameImportNoReplace(oldPath, original); err != nil {
+		return fmt.Errorf("备份旧 Mod 失败: %w", err)
+	}
+	keep = true
+	restore := func(cause error) error {
+		if err := renameImportNoReplace(original, oldPath); err != nil {
+			return fmt.Errorf("%w；恢复旧 Mod 失败: %v，旧版和恢复记录已保留在 %s", cause, err, work)
 		}
-		deleted = deleted || ok
+		keep = false
+		return fmt.Errorf("%w，旧版已恢复", cause)
 	}
-	if !deleted {
-		return fmt.Errorf("Mod %q does not exist", folderName)
+	if err := renameImportNoReplace(next, newPath); err != nil {
+		return restore(fmt.Errorf("换入新版 Mod 失败: %w", err))
 	}
+	if err := record(); err != nil {
+		if undoErr := renameImportNoReplace(newPath, next); undoErr != nil {
+			return fmt.Errorf("持久化 Mod 安装时间失败: %w；移出新版失败: %v，旧版和恢复记录已保留在 %s", err, undoErr, work)
+		}
+		return restore(fmt.Errorf("持久化 Mod 安装时间失败: %w", err))
+	}
+	keep = false
+	return nil
+}
+
+func physicalModRoot(dataDir, folder string) (string, error) {
+	if err := ValidateModName(folder); err != nil {
+		return "", err
+	}
+	var found string
+	for _, root := range []string{modsDir(dataDir), disabledModsDir(dataDir)} {
+		info, err := os.Lstat(filepath.Join(root, folder))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.IsDir() {
+			return "", fmt.Errorf("mod folder %q is not a directory", folder)
+		}
+		if found != "" {
+			return "", fmt.Errorf("启用与禁用目录均存在 %q，无法确认唯一的 Mod，已保留原文件", folder)
+		}
+		found = root
+	}
+	return found, nil
+}
+
+// RollbackImportedMod only removes the exact member created by an upload.
+// A bundle may also contain members installed before the failed request.
+func RollbackImportedMod(dataDir string, mod registry.ModInfo) error {
+	lock := modProfileLockFor(dataDir)
+	lock.Lock()
+	defer lock.Unlock()
+	folder := mod.FolderName
+	root, err := physicalModRoot(dataDir, folder)
+	if err != nil || root == "" {
+		return err
+	}
+	current := readModInfo(filepath.Join(root, folder), folder)
+	if folder == controlModFolderName || current.BuiltIn || mod.UniqueID == "" || !strings.EqualFold(current.UniqueID, mod.UniqueID) {
+		return fmt.Errorf("无法确认本次导入的 Mod %q，已保留文件", folder)
+	}
+	if _, err := deleteModFolderFromRoot(root, folder); err != nil {
+		return err
+	}
+	_ = DeleteInstalledNexusMetadata(dataDir, []string{folder})
+	_ = deleteModInstallTimes(dataDir, []string{folder})
 	return nil
 }
 

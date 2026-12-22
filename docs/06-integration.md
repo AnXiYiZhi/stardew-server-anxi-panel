@@ -1,3 +1,11 @@
+## 2026-12-22 审查整改跨端验收
+
+- `POST /api/system/update/apply` 可附带 32 位十六进制 `requestId`，202 响应和对应 GET 状态回传该值。同一请求不能改目标。前端拿到真实 `updateId` 后按 ID 查询，回执丢失时校验请求标识、原版本、目标及前次 ID。预检 `/api/system/update/dry-run` 的自动重试和“重新检查”只读 GET。无法确认受理结果时不可自动重发 POST。
+- `recreating`、`waiting_health`、`rolling_back` 期间写接口返回 503 并提示 `Retry-After: 3`。健康与版本探测可读。旧版 0.8.5 首次升级用的是其自带助手。验证新助手保护时，单独让新助手在 0.8.5 → 工作区镜像间执行切换，首次快照之后创建管理员，确认新容器验收前拒绝写入，再注入版本验收失败。回滚后初始化记录仍可读，非目标游戏容器 ID 不变。
+- `GET /api/jobs?instanceId=<id>` 按权限与目标世界取首屏全部活动任务和最多 50 条历史。带 `nextBefore` 时用 `before=<nextBefore>` 续读同一范围的历史。任务详情使用 `GET /api/jobs/<id>` 返回的 `job` 字段。日志流从 `Last-Event-ID` 与 `after` 的有效较大值继续，按序补齐至终态。清理接口保留排队和执行中的日志。
+- `POST /api/instances/<id>/saves/backups/restore` 继续传 `backupName`、`overwrite`、`autoRestart`。同步冲突 `save_exists` 需要重新确认。异步 202 只代表接收，按返回的 `jobId` 跟踪 `restore_restart`。恢复不切换存档。两端测试均让全局默认世界与目标不同，校验没有跨世界提交。
+- Nexus 安装批次要求扩展 `batchScopeVersion=1`，由 0.1.9 提供。固定面板来源、面板标签页和实例，旧批次缺失身份或目标发生冲突时拒绝。计划维护的同刻开关服在界面和接口同时拒绝。
+
 ## 2026-11-16 0.8.5 存档上传版本判断
 
 - `saveImportRuntimeUnsupported` 与后端 `supportsTransactionalImportVersion` 统一为完整版本白名单：`1.5.0-preview.125`、`1.5.0-preview.140`。读取前去除首尾空白，`junimoVersionMatches=false` 始终拒绝；有诊断但版本为空、未知、仅 `.125/.140` 简写或自定义后缀时拒绝。缺少整份诊断沿用原入口行为，由后端执行能力校验。

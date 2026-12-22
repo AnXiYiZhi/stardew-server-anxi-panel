@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -86,6 +87,10 @@ type DockerCLI struct {
 	Path           string
 	Timeout        time.Duration
 	commandForTest func(context.Context, time.Duration, ...string) ([]byte, error)
+
+	probeMu       sync.Mutex
+	activeProbes  int
+	probesDrained chan struct{}
 }
 
 func NewDockerCLI() *DockerCLI { return &DockerCLI{Path: "docker", Timeout: 20 * time.Second} }
@@ -161,6 +166,50 @@ func (d *DockerCLI) InspectContainer(ctx context.Context, ref string) (Container
 	}, nil
 }
 
+// DrainComposeProbes rejects new read-only runners before shutdown. Docker
+// cannot auto-remove a container if its client dies between create and start.
+func (d *DockerCLI) DrainComposeProbes() <-chan struct{} {
+	d.probeMu.Lock()
+	defer d.probeMu.Unlock()
+	if d.probesDrained == nil {
+		d.probesDrained = make(chan struct{})
+		if d.activeProbes == 0 {
+			close(d.probesDrained)
+		}
+	}
+	return d.probesDrained
+}
+
+func (d *DockerCLI) composeProbe(ctx context.Context, timeout time.Duration, args ...string) ([]byte, error) {
+	d.probeMu.Lock()
+	if d.probesDrained != nil || ctx.Err() != nil {
+		d.probeMu.Unlock()
+		return nil, context.Canceled
+	}
+	d.activeProbes++
+	d.probeMu.Unlock()
+	defer func() {
+		d.probeMu.Lock()
+		defer d.probeMu.Unlock()
+		d.activeProbes--
+		if d.activeProbes == 0 && d.probesDrained != nil {
+			close(d.probesDrained)
+		}
+	}()
+
+	// Allow only the current docker run a short grace period to reach start.
+	// Preserve its own timeout and never use a canceled probe's answer.
+	probeCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(2*time.Second, cancel) })
+	defer stop()
+	out, err := d.command(probeCtx, timeout, args...)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return out, err
+}
+
 // ResolveComposeDeployment treats Docker Compose itself as the authority and
 // proves that exactly one service resolves to this exact container, image and
 // data mount. Labels are hints only and may be incomplete on FNOS.
@@ -178,7 +227,7 @@ func (d *DockerCLI) ResolveComposeDeployment(ctx context.Context, project, compo
 		baseArgs = append(baseArgs, "--env-file", envFile)
 	}
 	baseArgs = append(baseArgs, "-f", composeFile)
-	raw, err := d.command(ctx, 2*time.Minute, append(append(append([]string{}, runner...), baseArgs...), "config", "--format", "json")...)
+	raw, err := d.composeProbe(ctx, 2*time.Minute, append(append(append([]string{}, runner...), baseArgs...), "config", "--format", "json")...)
 	if err != nil {
 		return "", err
 	}
@@ -200,7 +249,7 @@ func (d *DockerCLI) ResolveComposeDeployment(ctx context.Context, project, compo
 		if !containerReferencePattern.MatchString(service) {
 			continue
 		}
-		id, psErr := d.command(ctx, 30*time.Second, append(append(append([]string{}, runner...), baseArgs...), "ps", "-q", service)...)
+		id, psErr := d.composeProbe(ctx, 30*time.Second, append(append(append([]string{}, runner...), baseArgs...), "ps", "-q", service)...)
 		if psErr != nil || strings.TrimSpace(string(id)) != container.ID {
 			continue
 		}
@@ -229,7 +278,7 @@ func (d *DockerCLI) ResolveComposeDeployment(ctx context.Context, project, compo
 	}
 	probeRunner := append(append([]string{}, runnerBase...), "--env", "PANEL_IMAGE="+panelImageContractProbe, container.Image)
 	probeArgs := []string{"compose", "--project-name", project, "--env-file", filepath.Join(installDir, ".env"), "-f", composeFile, "config", "--images", matched}
-	resolvedProbeImage, probeErr := d.command(ctx, 2*time.Minute, append(probeRunner, probeArgs...)...)
+	resolvedProbeImage, probeErr := d.composeProbe(ctx, 2*time.Minute, append(probeRunner, probeArgs...)...)
 	if probeErr != nil {
 		return matched, composeUpdateContractError{
 			code:   CodeDeploymentEnvInvalid,
@@ -264,7 +313,8 @@ func BuildHelperArgs(spec HelperSpec) ([]string, error) {
 	if strings.TrimSpace(spec.ComposeService) == "" {
 		spec.ComposeService = "panel"
 	}
-	if !containerReferencePattern.MatchString(spec.Name) {
+	runID := strings.TrimPrefix(spec.Name, "anxi-panel-updater-")
+	if runID == spec.Name || !containerReferencePattern.MatchString(runID) || !containerReferencePattern.MatchString(spec.Name) {
 		return nil, errors.New("invalid helper name")
 	}
 	if strings.TrimSpace(spec.RuntimeImage) == "" || strings.HasPrefix(spec.RuntimeImage, "-") {
@@ -294,6 +344,7 @@ func BuildHelperArgs(spec HelperSpec) ([]string, error) {
 	args := []string{
 		"run", "--detach", "--rm", "--name", spec.Name,
 		"--label", "com.anxi-panel.updater=dry-run",
+		"--label", "com.anxi-panel.updater.id=" + runID,
 		"--entrypoint", "/app/panel-updater",
 		"--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
 		// Keep the deployment directory at its host path inside the helper.
@@ -313,6 +364,7 @@ func BuildHelperArgs(spec HelperSpec) ([]string, error) {
 	args = append(args,
 		spec.RuntimeImage,
 		"dry-run",
+		"--run-id", runID,
 		"--target-version", version,
 		"--compose-project", spec.ComposeProject,
 		"--compose-service", spec.ComposeService,
@@ -364,7 +416,8 @@ func BuildApplyHelperArgs(spec ApplyHelperSpec) ([]string, error) {
 	if spec.StateFile != "/data/updater/apply-status.json" {
 		return nil, errors.New("invalid apply state file")
 	}
-	if !strings.HasPrefix(filepath.ToSlash(filepath.Clean(spec.BackupDir)), "/data/updater/backups/") {
+	updateID := filepath.Base(spec.BackupDir)
+	if spec.Name != "anxi-panel-updater-apply-"+updateID || !containerReferencePattern.MatchString(updateID) || filepath.ToSlash(filepath.Clean(spec.BackupDir)) != "/data/updater/backups/"+updateID {
 		return nil, errors.New("invalid apply backup dir")
 	}
 	dbRelative := filepath.Clean(spec.DatabaseRelativePath)
@@ -374,6 +427,7 @@ func BuildApplyHelperArgs(spec ApplyHelperSpec) ([]string, error) {
 	args := []string{
 		"run", "--detach", "--rm", "--name", spec.Name,
 		"--label", "com.anxi-panel.updater=apply",
+		"--label", "com.anxi-panel.updater.id=" + updateID,
 		"--entrypoint", "/app/panel-updater",
 		"--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock",
 	}

@@ -1393,33 +1393,48 @@ func (r *lifecycleRunner) doStop(ctx context.Context, jobCtx *jobs.Context) erro
 	return nil
 }
 
-// doRestoreAndRestart stops the server (if it was running), restores the
-// requested backup onto disk, then starts the server again. Reuses doStop/
-// doStart verbatim rather than duplicating their compose/mod-sync/invite-code
-// logic, so this stays in lockstep with any future change to plain start/stop.
+// Validate and stage this exact restore point before a running server is
+// touched. Recheck the source identity and target after stopping, without
+// extracting a second archive that could have replaced the selected one.
 func (r *lifecycleRunner) doRestoreAndRestart(ctx context.Context, jobCtx *jobs.Context) error {
 	wasRunning := r.instance.State == storage.InstanceStateRunning || r.instance.State == storage.InstanceStateStarting
+	_, _ = jobCtx.Info(ctx, "正在校验回档点和覆盖范围...")
+	staged, err := prepareRestore(r.instance.DataDir, r.restoreBackupName, r.restoreOverwrite)
+	if err != nil {
+		return fmt.Errorf("回档预检失败，服务器状态未改变: %w", err)
+	}
+	defer staged.close()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if wasRunning {
 		if err := r.doStop(ctx, jobCtx); err != nil {
 			return err
 		}
 	}
-
-	_, _ = jobCtx.Info(ctx, fmt.Sprintf("正在回档到备份 %s...", r.restoreBackupName))
-	saveName, err := RestoreBackup(r.instance.DataDir, r.restoreBackupName, r.restoreOverwrite)
-	if err != nil {
-		r.driver.updatePhase(ctx, r.instance.ID, storage.InstanceStateStopped,
-			"回档失败: "+err.Error(), "restore_failed", jobCtx.ID)
+	_, _ = jobCtx.Info(ctx, fmt.Sprintf("正在恢复存档 %s...", staged.name))
+	if err := staged.publish(r.restoreOverwrite); err != nil {
+		if wasRunning && !staged.retainOriginal && ctx.Err() == nil {
+			_, _ = jobCtx.Info(ctx, "回档失败，原存档仍在原位，正在恢复服务器运行。")
+			if restartErr := r.doStart(ctx, jobCtx); restartErr != nil {
+				return errors.Join(err, fmt.Errorf("恢复服务器运行失败: %w", restartErr))
+			}
+			return fmt.Errorf("回档失败，已沿用原存档恢复服务器: %w", err)
+		}
+		r.driver.updatePhase(ctx, r.instance.ID, storage.InstanceStateStopped, "回档失败: "+err.Error(), "restore_failed", jobCtx.ID)
 		return err
 	}
-	_, _ = jobCtx.Info(ctx, fmt.Sprintf("回档完成，当前存档已切换为 %s", saveName))
-
+	active := GetActiveSaveName(r.instance.DataDir)
+	message := fmt.Sprintf("已恢复存档 %s，未自动切换活动存档。", staged.name)
+	if active != "" {
+		message = fmt.Sprintf("已恢复存档 %s，当前活动存档为 %s。", staged.name, active)
+	}
+	_, _ = jobCtx.Info(ctx, message)
 	if !wasRunning {
-		r.driver.updatePhase(ctx, r.instance.ID, storage.InstanceStateStopped, "回档完成", "restored", jobCtx.ID)
+		r.driver.updatePhase(ctx, r.instance.ID, storage.InstanceStateStopped, message, "restored", jobCtx.ID)
 		return nil
 	}
-
-	_, _ = jobCtx.Info(ctx, "正在重新启动服务器...")
+	_, _ = jobCtx.Info(ctx, "正在按原活动存档设置重新启动服务器...")
 	return r.doStart(ctx, jobCtx)
 }
 

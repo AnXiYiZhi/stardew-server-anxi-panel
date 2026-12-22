@@ -26,7 +26,7 @@ const SMAPI_NEXUS_URL = `https://www.nexusmods.com/stardewvalley/mods/${SMAPI_NE
 const NEXUS_EXTENSION_PANEL_SOURCE = 'ANXI_PANEL_NEXUS_INSTALL'
 const NEXUS_EXTENSION_SOURCE = 'ANXI_NEXUS_INSTALLER'
 const NEXUS_SEARCH_SESSION_KEY = 'stardew-anxi:nexus-search-state:v1'
-const NEXUS_EXTENSION_SESSION_KEY = 'stardew-anxi:nexus-extension-install:v1'
+const nexusExtensionSessionKey = (instanceId: string) => 'stardew-anxi:nexus-extension-install:v2:' + instanceId
 const NEXUS_QUICK_TAGS = ['UI Info', 'Fishing Mod', 'Backpack Upgrades', 'Tractor']
 
 type NexusExtensionConnectionStatus = 'unknown' | 'checking' | 'connected' | 'disconnected'
@@ -55,6 +55,8 @@ type NexusExtensionBatchItem = {
 
 type NexusExtensionBatch = {
   id: string
+  instanceId: string
+  panelBaseUrl: string
   status: 'running' | 'done' | 'failed'
   progress: number
   items: NexusExtensionBatchItem[]
@@ -463,9 +465,9 @@ function writeNexusSearchSessionState(state: NexusSearchSessionState) {
   }
 }
 
-function readNexusExtensionSessionState(): NexusExtensionInstallState | null {
+function readNexusExtensionSessionState(instanceId: string): NexusExtensionInstallState | null {
   try {
-    const raw = window.sessionStorage.getItem(NEXUS_EXTENSION_SESSION_KEY)
+    const raw = window.sessionStorage.getItem(nexusExtensionSessionKey(instanceId))
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<NexusExtensionInstallState>
     if (!parsed || typeof parsed !== 'object' || !parsed.modId || !parsed.batchId) return null
@@ -485,12 +487,12 @@ function readNexusExtensionSessionState(): NexusExtensionInstallState | null {
   }
 }
 
-function writeNexusExtensionSessionState(state: NexusExtensionInstallState | null) {
+function writeNexusExtensionSessionState(instanceId: string, state: NexusExtensionInstallState | null) {
   try {
     if (state) {
-      window.sessionStorage.setItem(NEXUS_EXTENSION_SESSION_KEY, JSON.stringify(state))
+      window.sessionStorage.setItem(nexusExtensionSessionKey(instanceId), JSON.stringify(state))
     } else {
-      window.sessionStorage.removeItem(NEXUS_EXTENSION_SESSION_KEY)
+      window.sessionStorage.removeItem(nexusExtensionSessionKey(instanceId))
     }
   } catch {
     // Session restore is best-effort only.
@@ -609,9 +611,13 @@ function modBundleMembers(mods: ModInfo[], target: ModInfo) {
   return members.length > 0 ? members : [target]
 }
 
-export function ModsPage({ user, instanceId, instanceState, dashboardData }: StardewPageProps) {
+export function ModsPage(props: StardewPageProps) {
+  return <WorldModsPage key={props.instanceId} {...props} />
+}
+
+function WorldModsPage({ user, instanceId, instanceState, dashboardData }: StardewPageProps) {
   const restoredNexusSearchState = readNexusSearchSessionState()
-  const restoredNexusExtensionState = readNexusExtensionSessionState()
+  const restoredNexusExtensionState = readNexusExtensionSessionState(instanceId)
   const [activeTab, setActiveTab] = useState<ModWorkbenchTab>('download')
   const [installedQuery, setInstalledQuery] = useState('')
   const [installedSort, setInstalledSort] = useState<InstalledModSort>('installed-desc')
@@ -858,8 +864,8 @@ export function ModsPage({ user, instanceId, instanceState, dashboardData }: Sta
 
   useEffect(() => {
     nexusExtensionInstallRef.current = nexusExtensionInstall
-    writeNexusExtensionSessionState(nexusExtensionInstall)
-  }, [nexusExtensionInstall])
+    writeNexusExtensionSessionState(instanceId, nexusExtensionInstall)
+  }, [instanceId, nexusExtensionInstall])
 
   useEffect(() => {
     writeNexusSearchSessionState({
@@ -1146,7 +1152,7 @@ export function ModsPage({ user, instanceId, instanceState, dashboardData }: Sta
   }
 
   function updateNexusExtensionBatch(batch: NexusExtensionBatch | null | undefined) {
-    if (!batch) return
+    if (!batch || batch.instanceId !== instanceId || batch.panelBaseUrl !== window.location.origin) return
     const activeInstall = nexusExtensionInstallRef.current
     if (!activeInstall || activeInstall.batchId !== batch.id) return
     if (activeInstall.status === 'done' || activeInstall.status === 'failed') return
@@ -1203,6 +1209,7 @@ export function ModsPage({ user, instanceId, instanceState, dashboardData }: Sta
         type,
         requestId,
         ...payload,
+        instanceId,
       }, window.location.origin)
     })
   }
@@ -1216,11 +1223,14 @@ export function ModsPage({ user, instanceId, instanceState, dashboardData }: Sta
     })
     try {
       const response = await requestNexusExtension<{
-        config?: { panelBaseUrl?: string; instanceId?: string }
+        config?: { panelBaseUrl?: string; instanceId?: string; batchScopeVersion?: number }
       }>('PING', {
         panelBaseUrl: currentPanelBaseUrl,
         instanceId,
       }, 5000)
+      if (response.config?.batchScopeVersion !== 1 || response.config.instanceId !== instanceId) {
+        throw new Error('请下载并重新加载 0.1.9 或更高版本的安装扩展，以确保 Mod 安装到当前世界。')
+      }
       const panelBaseUrl = response.config?.panelBaseUrl || ''
       const syncedOrigin = panelBaseUrl ? new URL(panelBaseUrl).origin : ''
       if (syncedOrigin !== currentPanelBaseUrl) {
@@ -1252,8 +1262,8 @@ export function ModsPage({ user, instanceId, instanceState, dashboardData }: Sta
     nexusExtensionInstallRef.current = null
     nexusExtensionKnownJobIdsRef.current.clear()
     setNexusInstallError(null)
-    writeNexusExtensionSessionState(null)
-    void requestNexusExtension<{ ok?: boolean }>('CLEAR_STATE', previousBatchId ? { batchId: previousBatchId } : {}, 4000)
+    writeNexusExtensionSessionState(instanceId, null)
+    if (previousBatchId) void requestNexusExtension<{ ok?: boolean }>('CLEAR_STATE', { batchId: previousBatchId }, 4000)
       .catch(() => {
         // The local panel state is already cleared; extension cleanup is best-effort.
       })
@@ -1509,7 +1519,7 @@ export function ModsPage({ user, instanceId, instanceState, dashboardData }: Sta
       const connected = await testNexusExtensionConnection(false)
       if (!connected) return
     }
-    const batchId = `nexus_${operation}_${result.modId}_${Date.now()}`
+    const batchId = `nexus_${operation}_${result.modId}_${Date.now()}` + '_' + Math.random().toString(36).slice(2)
     const installState: NexusExtensionInstallState = {
       modId: result.modId,
       batchId,
@@ -1531,6 +1541,8 @@ export function ModsPage({ user, instanceId, instanceState, dashboardData }: Sta
       const response = await requestNexusExtension<{ batch: NexusExtensionBatch }>('START_BATCH_INSTALL', {
         payload: {
           batchId,
+          instanceId,
+          panelBaseUrl: window.location.origin,
           targets,
         },
       }, 8000)

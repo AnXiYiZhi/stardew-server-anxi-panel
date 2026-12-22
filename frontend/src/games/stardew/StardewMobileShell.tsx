@@ -171,7 +171,7 @@ export function StardewMobileShell({ user, instanceId, onLogout, onUseDesktop, o
         ) : activeTab === 'mods' ? (
           <MobileModsPage user={user} instanceState={dashboardData.instanceState} dashboardData={dashboardData} />
         ) : activeTab === 'saves' ? (
-          <MobileSavesPage user={user} instanceState={dashboardData.instanceState} dashboardData={dashboardData} />
+          <MobileSavesPage instanceId={instanceId} user={user} instanceState={dashboardData.instanceState} dashboardData={dashboardData} />
         ) : (
           <section className="sd-mshell-card sd-panel">
             <p className="sd-mshell-card-title">更多功能</p>

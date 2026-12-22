@@ -1,13 +1,11 @@
 import { useState } from 'react'
 import {
   sendSay,
-  getRestartSchedule,
-  updateRestartSchedule,
   triggerFestivalEvent,
   enableJojaRoute,
   requestGameSave,
 } from '../../../api'
-import type { RestartSchedule } from '../../../types'
+import { useServerRestartSchedule } from '../useServerRestartSchedule'
 import { errorMessage, stateLabel, formatDate } from '../../../core/helpers'
 import { ModalPortal } from '../../../core/ModalPortal'
 import type { StardewPageProps } from '../stardew-routes'
@@ -36,17 +34,6 @@ const ICONS = {
 } as const
 
 const JOJA_CONFIRM_TEXT = 'IRREVERSIBLY_ENABLE_JOJA_RUN'
-
-const defaultRestartSchedule: RestartSchedule = {
-  instanceId: 'stardew',
-  enabled: false,
-  shutdownTime: '04:00',
-  startupTime: '04:20',
-  timezone: 'Asia/Shanghai',
-  warningMinutes: [10, 5, 1],
-  backupBeforeShutdown: true,
-  skipIfPlayersOnline: false,
-}
 
 function serverStatusText(state: string | null, loading: boolean): string {
   if (!state) return loading ? '读取中' : '未知'
@@ -83,12 +70,11 @@ export function MobileControlPage({
   const [sayConfirmed, setSayConfirmed] = useState(false)
 
   // ── 计划重启 ────────────────────────────────────────────────────────────
-  const [scheduleOpen, setScheduleOpen] = useState(false)
-  const [scheduleDraft, setScheduleDraft] = useState<RestartSchedule>(defaultRestartSchedule)
-  const [scheduleLoading, setScheduleLoading] = useState(false)
-  const [scheduleSaving, setScheduleSaving] = useState(false)
-  const [scheduleError, setScheduleError] = useState<string | null>(null)
-  const [scheduleSaved, setScheduleSaved] = useState<string | null>(null)
+  const {
+    scheduleOpen, scheduleDraft, setScheduleDraft, scheduleLoading, scheduleSaving,
+    scheduleError, scheduleSaved, openRestartSchedule, closeRestartSchedule,
+    handleSaveRestartSchedule, toggleScheduleWarning,
+  } = useServerRestartSchedule({ isAdmin, refreshJobs: dashboardData.refreshJobs })
 
   // ── 玩家加入保护 ────────────────────────────────────────────────────────
   const [playerAuthOpen, setPlayerAuthOpen] = useState(false)
@@ -176,51 +162,6 @@ export function MobileControlPage({
     } finally {
       setSayBusy(false)
     }
-  }
-
-  async function openRestartSchedule() {
-    if (!isAdmin) return
-    setScheduleOpen(true)
-    setScheduleLoading(true)
-    setScheduleSaving(false)
-    setScheduleError(null)
-    setScheduleSaved(null)
-    try {
-      const result = await getRestartSchedule()
-      setScheduleDraft(result.schedule)
-    } catch (e) {
-      setScheduleError(errorMessage(e))
-      setScheduleDraft(defaultRestartSchedule)
-    } finally {
-      setScheduleLoading(false)
-    }
-  }
-
-  async function handleSaveRestartSchedule() {
-    setScheduleSaving(true)
-    setScheduleError(null)
-    setScheduleSaved(null)
-    try {
-      const result = await updateRestartSchedule(scheduleDraft)
-      setScheduleDraft(result.schedule)
-      setScheduleSaved('计划重启已保存。')
-      dashboardData.refreshJobs()
-    } catch (e) {
-      setScheduleError(errorMessage(e))
-    } finally {
-      setScheduleSaving(false)
-    }
-  }
-
-  function toggleScheduleWarning(minute: number) {
-    setScheduleDraft((draft) => {
-      const exists = draft.warningMinutes.includes(minute)
-      const next = exists
-        ? draft.warningMinutes.filter((value) => value !== minute)
-        : [...draft.warningMinutes, minute]
-      next.sort((a, b) => b - a)
-      return { ...draft, warningMinutes: next }
-    })
   }
 
   async function handleTriggerFestivalEvent() {
@@ -517,7 +458,7 @@ export function MobileControlPage({
         <ModalPortal
           className="sd-mctrl-dialog-overlay"
           ariaLabelledBy="mobile-restart-schedule-title"
-          onEscape={scheduleSaving ? undefined : () => setScheduleOpen(false)}
+          onEscape={scheduleSaving ? undefined : closeRestartSchedule}
         >
           <div className="sd-panel sd-mctrl-dialog">
             <h3 id="mobile-restart-schedule-title">计划重启</h3>
@@ -594,7 +535,7 @@ export function MobileControlPage({
                     checked={scheduleDraft.skipIfPlayersOnline}
                     onChange={(e) => setScheduleDraft({ ...scheduleDraft, skipIfPlayersOnline: e.target.checked })}
                   />
-                  如果仍有玩家在线则跳过本次关闭
+                  有玩家在线或无法确认人数时，跳过本次关闭
                 </label>
 
                 <div className="sd-mctrl-warning">
@@ -617,7 +558,7 @@ export function MobileControlPage({
               <button
                 type="button"
                 className="sd-btn-tan sd-mctrl-dialog-btn"
-                onClick={() => setScheduleOpen(false)}
+                onClick={closeRestartSchedule}
                 disabled={scheduleSaving}
               >
                 取消

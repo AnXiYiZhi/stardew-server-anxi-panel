@@ -116,6 +116,9 @@ func TestSaveDelete_RunningProtectsOnlyActiveSave(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame/>"), 0o644); err != nil {
 			t.Fatalf("write save %s: %v", name, err)
 		}
+		if err := os.WriteFile(filepath.Join(saveDir, name), []byte("<SaveGame/>"), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := sj.SetActiveSave(instance.DataDir, "ActiveSave"); err != nil {
 		t.Fatalf("set active save: %v", err)
@@ -578,6 +581,9 @@ func TestSavesBackupRestore_StoppedStillWorksSynchronously(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame/>"), 0o644); err != nil {
 		t.Fatalf("write SaveGameInfo: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(saveDir, "TestSave"), []byte("<SaveGame/>"), 0644); err != nil {
+		t.Fatal(err)
 	}
 	backupPath, err := sj.BackupSave(instance.DataDir, "TestSave")
 	if err != nil {

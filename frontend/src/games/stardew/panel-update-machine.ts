@@ -48,6 +48,21 @@ export type PanelUpdateSurface = {
   tone: PanelUpdateTone
 }
 
+// A request ID is created before POST and survives a lost response. Once
+// acknowledged, only the exact server-issued update ID can finish the wait.
+export function matchesPanelApply(
+  expected: PanelUpdateApplyStatus,
+  observed: PanelUpdateApplyStatus,
+  previousId?: string,
+): boolean {
+  if (!observed.updateId || observed.updateId === 'pending-response') return false
+  if (expected.updateId !== 'pending-response') return observed.updateId === expected.updateId
+  return Boolean(expected.requestId && observed.requestId === expected.requestId
+    && observed.updateId !== previousId
+    && withoutVersionPrefix(observed.fromVersion) === withoutVersionPrefix(expected.fromVersion)
+    && withoutVersionPrefix(observed.toVersion) === withoutVersionPrefix(expected.toVersion))
+}
+
 export function isPanelUpdateActive(apply: PanelUpdateApplyStatus | null): boolean {
 	return Boolean(apply && (ACTIVE_PANEL_UPDATE_PHASES.has(apply.phase)
 		|| apply.phase === 'succeeded' && apply.fullStack && ACTIVE_FULL_STACK_PHASES.has(apply.fullStack.phase)))

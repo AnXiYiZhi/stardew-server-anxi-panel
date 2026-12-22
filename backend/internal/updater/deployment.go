@@ -54,6 +54,7 @@ func DetectCapability(ctx context.Context, docker DockerRuntime, opts DetectOpti
 		base.CurrentContainer = info.ID[:12]
 	}
 	base.CurrentImage = info.Image
+	base.currentImageID = strings.TrimSpace(info.ImageID)
 	if !hasMountDestination(info.Mounts, "/var/run/docker.sock") {
 		base.Code, base.Reason = CodeDockerSocketMissing, "当前容器没有可验证的 Docker Socket 挂载"
 		return base

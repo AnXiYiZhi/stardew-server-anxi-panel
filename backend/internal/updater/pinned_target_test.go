@@ -123,7 +123,7 @@ func (e *pinApplyExecutor) Output(ctx context.Context, args ...string) (string, 
 		}
 		return pinMetadata(pin), nil
 	}
-	if len(args) > 2 && args[0] == "inspect" && args[2] == "{{.Image}}" {
+	if e.currentNew && len(args) > 2 && args[0] == "inspect" && args[2] == "{{.Image}}" {
 		if e.changedContainer {
 			return "sha256:" + strings.Repeat("c", 64), nil
 		}

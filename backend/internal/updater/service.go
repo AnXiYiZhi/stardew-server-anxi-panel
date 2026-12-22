@@ -82,7 +82,21 @@ func NewService(opts ServiceOptions) *Service {
 	}
 }
 
-func (s *Service) ApplyStatus() (ApplyStatus, error) { return s.applyStore.Read() }
+// CutoverInProgress stays independent of the service mutex so status probes
+// and normal reads can proceed during shutdown and startup.
+func (s *Service) CutoverInProgress() bool {
+	// Even a logged-out administrator needs to recover after a helper exit.
+	// ApplyStatus only probes an old record and cannot take a live helper's lease.
+	state, err := s.ApplyStatus()
+	if err != nil {
+		return !errors.Is(err, ErrNoApplyStatus)
+	}
+	switch state.Phase {
+	case PhaseRecreating, PhaseWaitingHealth, PhaseRollingBack:
+		return true
+	}
+	return false
+}
 
 // ReconcileCompletedImageCleanup lets a newly started Panel finish the image
 // cleanup for an upgrade whose helper came from the previous release. The old
@@ -109,7 +123,7 @@ func (s *Service) ReconcileCompletedImageCleanup(ctx context.Context, currentVer
 }
 
 func (s *Service) reconcileCompletedImageCleanupOnce(ctx context.Context, currentVersion string, executor ApplyExecutor) (bool, error) {
-	status, err := s.applyStore.Read()
+	status, err := s.ApplyStatus()
 	if err != nil {
 		if errors.Is(err, ErrNoApplyStatus) {
 			return true, nil
@@ -132,17 +146,26 @@ func (s *Service) reconcileCompletedImageCleanupOnce(ctx context.Context, curren
 	if status.OriginalImage == "" || status.OriginalDigest == "" || status.SelectedImage == "" || status.SelectedDigest == "" {
 		return true, errors.New("completed panel update is missing image cleanup metadata")
 	}
+	original := status
+	status.Logs = append([]LogEntry{}, original.Logs...)
 	cleanupPanelImages(ctx, executor, status.OriginalImage, status.OriginalDigest, status.SelectedImage, status.SelectedDigest, &status)
 	status.CleanupCompleted = true
 	status.UpdatedAt = s.now().UTC()
-	if err := s.applyStore.Write(status); err != nil {
-		return true, err
-	}
-	return true, nil
+	_, err = s.applyStore.CompareAndSwap(original, status)
+	return true, err
 }
 
 func (s *Service) StartApply(ctx context.Context, currentVersion, latestVersion string) (ApplyStatus, error) {
-	return s.startApply(ctx, currentVersion, latestVersion, "", nil)
+	return s.StartApplyRequest(ctx, currentVersion, latestVersion, "")
+}
+
+func (s *Service) StartApplyRequest(ctx context.Context, currentVersion, latestVersion, requestID string) (ApplyStatus, error) {
+	if requestID != "" {
+		if _, err := hex.DecodeString(requestID); len(requestID) != 32 || err != nil {
+			return ApplyStatus{}, ValidationError{Code: "invalid_update_request_id", Message: "升级请求标识不合法"}
+		}
+	}
+	return s.startApply(ctx, currentVersion, latestVersion, "", nil, requestID)
 }
 
 func (s *Service) StartApplyPinned(ctx context.Context, currentVersion string, target PanelTarget, operationID string) (ApplyStatus, error) {
@@ -150,7 +173,7 @@ func (s *Service) StartApplyPinned(ctx context.Context, currentVersion string, t
 		return ApplyStatus{}, ValidationError{Code: "full_stack_authorization_invalid", Message: "全栈升级授权或目标身份无效"}
 	}
 	s.mu.Lock()
-	existing, existingErr := s.applyStore.Read()
+	existing, existingErr := s.ApplyStatus()
 	s.mu.Unlock()
 	if existingErr == nil && existing.OperationID == operationID {
 		if existing.PinnedTarget == nil || !existing.PinnedTarget.SameContent(target) {
@@ -162,10 +185,10 @@ func (s *Service) StartApplyPinned(ctx context.Context, currentVersion string, t
 	if err != nil || !observed.SameContent(target) {
 		return ApplyStatus{}, ValidationError{Code: "full_stack_target_changed", Message: "Panel 目标已变化，请重新预检并确认"}
 	}
-	return s.startApply(ctx, currentVersion, target.Version, operationID, &target)
+	return s.startApply(ctx, currentVersion, target.Version, operationID, &target, "")
 }
 
-func (s *Service) startApply(ctx context.Context, currentVersion, latestVersion, operationID string, pinned *PanelTarget) (ApplyStatus, error) {
+func (s *Service) startApply(ctx context.Context, currentVersion, latestVersion, operationID string, pinned *PanelTarget, requestID string) (ApplyStatus, error) {
 	if err := validateUpgradeTransition(currentVersion, latestVersion); err != nil {
 		return ApplyStatus{}, err
 	}
@@ -176,7 +199,31 @@ func (s *Service) startApply(ctx context.Context, currentVersion, latestVersion,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing, err := s.applyStore.Read(); err == nil && IsActiveApplyPhase(existing.Phase) {
+	lease, err := dispatchLease(s.applyStore.Path())
+	if err != nil {
+		return ApplyStatus{}, err
+	}
+	defer lease.Close()
+	existing, readErr := s.applyStore.Read()
+	if readErr != nil && !errors.Is(readErr, ErrNoApplyStatus) {
+		return ApplyStatus{}, readErr
+	}
+	existing, err = s.reconcileApply(ctx, currentVersion, existing)
+	if err != nil {
+		return existing, err
+	}
+	if requestID != "" && existing.RequestID == requestID {
+		from, _ := NormalizeTargetVersion(currentVersion)
+		to, _ := NormalizeTargetVersion(latestVersion)
+		if existing.FromVersion != from || existing.ToVersion != to {
+			return ApplyStatus{}, ValidationError{Code: "update_request_mismatch", Message: "同一请求不能更换升级目标"}
+		}
+		return existing, nil
+	}
+	if existing.Phase == PhaseRollbackFailed && existing.ErrorCode == "helper_recovery_required" {
+		return existing, ValidationError{Code: existing.ErrorCode, Message: existing.Error}
+	}
+	if IsActiveApplyPhase(existing.Phase) {
 		if operationID != "" && existing.OperationID == operationID && existing.PinnedTarget != nil && pinned != nil && existing.PinnedTarget.SameContent(*pinned) {
 			return existing, nil
 		}
@@ -194,7 +241,8 @@ func (s *Service) startApply(ctx context.Context, currentVersion, latestVersion,
 	now := s.now().UTC()
 	status := ApplyStatus{
 		OperationID: operationID, PinnedTarget: pinned,
-		UpdateID: newDryRunID(), Phase: PhaseChecking, Progress: 5,
+		RequestID: requestID,
+		UpdateID:  newDryRunID(), Phase: PhaseChecking, Progress: 5,
 		FromVersion: fromVersion, ToVersion: toVersion, Logs: []LogEntry{}, StartedAt: now, UpdatedAt: now,
 	}
 	status.Logs = append(status.Logs, LogEntry{At: now, Level: "info", Message: "正在验证升级目标和部署能力"})
@@ -207,8 +255,8 @@ func (s *Service) startApply(ctx context.Context, currentVersion, latestVersion,
 	}
 	status.OriginalImage = capability.CurrentImage
 	digest, err := s.docker.ImageDigest(ctx, capability.CurrentImage)
-	if err != nil {
-		aborted := s.abortBeforeHelper(status, "original_digest_unavailable", "无法保存当前面板镜像 digest")
+	if err != nil || digest == "" || (capability.currentImageID != "" && capability.currentImageID != digest) {
+		aborted := s.abortBeforeHelper(status, "original_digest_unavailable", "当前镜像标签与运行中的面板内容不一致，或无法确认原镜像 ID")
 		return aborted, ValidationError{Code: aborted.ErrorCode, Message: aborted.Error}
 	}
 	status.OriginalDigest = digest
@@ -245,10 +293,25 @@ func (s *Service) startApply(ctx context.Context, currentVersion, latestVersion,
 		BackupDir: "/data/updater/backups/" + status.UpdateID, DatabaseRelativePath: filepath.ToSlash(dbRelative),
 		Conversion: capability.ConversionRequired,
 	}
-	if err := s.docker.StartApplyHelper(ctx, spec); err != nil {
-		s.logger.Warn("failed to start panel updater apply helper", "error", err)
-		aborted := s.abortBeforeHelper(status, CodeHelperStartFailed, "无法启动独立升级 helper，当前面板未改变")
-		return aborted, ValidationError{Code: aborted.ErrorCode, Message: aborted.Error}
+	// docker run --detach can succeed after a client disconnect or timeout.
+	// The persisted reservation remains authoritative until a verified exit.
+	launch, cancel := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
+	err = s.docker.StartApplyHelper(launch, spec)
+	cancel()
+	if err != nil {
+		s.logger.Warn("panel updater launch acknowledgement lost", "update", status.UpdateID, "error", err)
+		if latest, readErr := s.applyStore.Read(); readErr == nil && latest.UpdateID == status.UpdateID && latest.Phase != PhaseBackingUp {
+			return latest, nil
+		}
+		running, probeErr := s.helperPresent(context.WithoutCancel(ctx), "apply", status.UpdateID)
+		if probeErr != nil || !running {
+			pending := status
+			pending.Logs = append(append([]LogEntry{}, status.Logs...), LogEntry{At: s.now().UTC(), Level: "warn", Message: "尚未确认升级进程是否启动，正在核对本次任务。请勿重复提交。"})
+			_, _ = s.applyStore.CompareAndSwap(status, pending)
+		}
+	}
+	if latest, readErr := s.applyStore.Read(); readErr == nil && latest.UpdateID == status.UpdateID {
+		return latest, nil
 	}
 	return status, nil
 }
@@ -267,8 +330,6 @@ func (s *Service) Capability(ctx context.Context) Capability {
 	return DetectCapability(ctx, s.docker, s.detect)
 }
 
-func (s *Service) Status() (DryRunStatus, error) { return s.store.Read() }
-
 func (s *Service) StartDryRun(ctx context.Context, targetVersion string) (DryRunStatus, error) {
 	if s.currentVersion != "" {
 		if err := validateUpgradeTransition(s.currentVersion, targetVersion); err != nil {
@@ -280,12 +341,28 @@ func (s *Service) StartDryRun(ctx context.Context, targetVersion string) (DryRun
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if existing, err := s.store.Read(); err == nil && (existing.Phase == "starting" || existing.Phase == "running") {
-		return existing, nil
-	}
 	normalized, err := NormalizeTargetVersion(targetVersion)
 	if err != nil {
 		return DryRunStatus{}, ValidationError{Code: CodeInvalidTargetVersion, Message: err.Error()}
+	}
+	lease, err := dispatchLease(s.store.Path())
+	if err != nil {
+		return DryRunStatus{}, err
+	}
+	defer lease.Close()
+	existing, readErr := s.store.Read()
+	if readErr != nil && !errors.Is(readErr, ErrNoDryRunStatus) {
+		return DryRunStatus{}, readErr
+	}
+	existing, err = s.reconcileDryRun(ctx, existing)
+	if err != nil {
+		return DryRunStatus{}, err
+	}
+	if activeDryRun(existing) {
+		if existing.TargetVersion != normalized {
+			return DryRunStatus{}, ValidationError{Code: CodeUpdateInProgress, Message: "另一版本正在预检，请等待当前任务完成"}
+		}
+		return existing, nil
 	}
 	capability := s.Capability(ctx)
 	now := s.now().UTC()
@@ -299,8 +376,7 @@ func (s *Service) StartDryRun(ctx context.Context, targetVersion string) (DryRun
 		status.Error = capability.Reason
 		status.Logs = append(status.Logs, LogEntry{At: now, Level: "error", Message: capability.Reason})
 		status.FinishedAt = &now
-		_ = s.store.Write(status)
-		return status, nil
+		return status, s.store.Write(status)
 	}
 	if _, err := TrustedImageCandidates(normalized, capability.CurrentImage); err != nil {
 		return DryRunStatus{}, ValidationError{Code: CodeImageNotAllowed, Message: err.Error()}
@@ -326,16 +402,13 @@ func (s *Service) StartDryRun(ctx context.Context, targetVersion string) (DryRun
 		HostInstallDir: capability.InstallDir, HostComposeFile: capability.ComposeFile,
 		DataMount: capability.DataMount, StateFile: "/data/updater/status.json",
 	}
-	if err := s.docker.StartHelper(ctx, spec); err != nil {
-		finished := s.now().UTC()
-		status.Phase = "failed"
-		status.ErrorCode = CodeHelperStartFailed
-		status.Error = "无法启动独立升级演练 helper"
-		status.UpdatedAt, status.FinishedAt = finished, &finished
-		status.Logs = append(status.Logs, LogEntry{At: finished, Level: "error", Message: status.Error})
-		_ = s.store.Write(status)
-		s.logger.Warn("failed to start panel updater helper", "error", err)
-		return status, nil
+	launch, cancel := context.WithTimeout(context.WithoutCancel(ctx), 35*time.Second)
+	err = s.docker.StartHelper(launch, spec)
+	cancel()
+	if err != nil {
+		s.logger.Warn("dry run launch acknowledgement lost", "run", status.ID, "error", err)
+		// A late helper has to validate the run ID. Do not overwrite its state.
+		_, _ = s.helperPresent(context.WithoutCancel(ctx), "dry-run", status.ID)
 	}
 	if latest, err := s.store.Read(); err == nil {
 		return latest, nil

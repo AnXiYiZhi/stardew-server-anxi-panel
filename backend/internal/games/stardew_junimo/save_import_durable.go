@@ -106,6 +106,11 @@ func waitStableImportSaveDiskState(ctx context.Context, dataDir, saveName string
 }
 
 func validateImportMainSaveXML(path string) error {
+	return validateSaveXMLFile(path, false)
+}
+
+// SaveGameInfo can be a standalone Farmer or a SaveGame document.
+func validateSaveXMLFile(path string, allowFarmer bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -130,8 +135,8 @@ func validateImportMainSaveXML(path string) error {
 					return errors.New("target save XML contains multiple root elements")
 				}
 				rootSeen = true
-				if value.Name.Local != "SaveGame" {
-					return fmt.Errorf("target save XML root is %q, expected SaveGame", value.Name.Local)
+				if value.Name.Local != "SaveGame" && !(allowFarmer && value.Name.Local == "Farmer") {
+					return fmt.Errorf("unexpected save XML root %q", value.Name.Local)
 				}
 			}
 			depth++

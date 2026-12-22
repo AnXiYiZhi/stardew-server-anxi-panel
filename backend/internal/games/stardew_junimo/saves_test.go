@@ -15,7 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/config"
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/games/registry"
+	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/storage"
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
@@ -1542,6 +1544,13 @@ func TestLegacyGBKSaveCanBeListedBackedUpAndDeleted(t *testing.T) {
 		t.Fatal("legacy raw-byte save must not be activatable")
 	}
 
+	protected, err := BackupPreDelete(dataDir, publicName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreBackup(dataDir, filepath.Base(protected), true); err == nil || !strings.Contains(err.Error(), "旧编码") {
+		t.Fatalf("overwrote or duplicated an existing legacy directory: %v", err)
+	}
 	backupPath, err := DeleteSaveWithBackup(dataDir, publicName)
 	if err != nil {
 		t.Fatalf("DeleteSaveWithBackup: %v", err)
@@ -1870,9 +1879,7 @@ func TestBackupSave_InvalidName(t *testing.T) {
 func TestDeleteSaveWithBackup_CreatesBackupBeforeDelete(t *testing.T) {
 	dir := t.TempDir()
 	saveDir := filepath.Join(dir, ".local-container", "saves", "Saves", "TestSave")
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	createTestSaveForBackup(t, dir, "TestSave")
 	if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame/>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1997,9 +2004,7 @@ func TestRestoreBackup_Success(t *testing.T) {
 	dir := t.TempDir()
 	// Create a save and backup it.
 	saveDir := filepath.Join(dir, ".local-container", "saves", "Saves", "TestSave")
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	createTestSaveForBackup(t, dir, "TestSave")
 	if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame><player><name>Farmer</name></player></SaveGame>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2047,9 +2052,7 @@ func TestRestoreBackup_ConflictWithoutOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	// Create a save and backup it.
 	saveDir := filepath.Join(dir, ".local-container", "saves", "Saves", "TestSave")
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	createTestSaveForBackup(t, dir, "TestSave")
 	if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame/>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2070,9 +2073,7 @@ func TestRestoreBackup_WithOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	// Create a save and backup it.
 	saveDir := filepath.Join(dir, ".local-container", "saves", "Saves", "TestSave")
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	createTestSaveForBackup(t, dir, "TestSave")
 	if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame><player><name>Old</name></player></SaveGame>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2100,9 +2101,7 @@ func TestRestoreBackup_WithOverwrite(t *testing.T) {
 func TestRestoreBackup_CreatesPreRestoreProtectionBackup(t *testing.T) {
 	dir := t.TempDir()
 	saveDir := filepath.Join(dir, ".local-container", "saves", "Saves", "TestSave")
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	createTestSaveForBackup(t, dir, "TestSave")
 	if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame><player><name>Old</name></player></SaveGame>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2134,9 +2133,7 @@ func TestRestoreBackup_CreatesPreRestoreProtectionBackup(t *testing.T) {
 func TestRestoreBackup_AbortsWhenProtectionBackupFails(t *testing.T) {
 	dir := t.TempDir()
 	saveDir := filepath.Join(dir, ".local-container", "saves", "Saves", "TestSave")
-	if err := os.MkdirAll(saveDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	createTestSaveForBackup(t, dir, "TestSave")
 	if err := os.WriteFile(filepath.Join(saveDir, "SaveGameInfo"), []byte("<SaveGame><player><name>Source</name></player></SaveGame>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -2454,16 +2451,40 @@ func TestBackupMaintenanceSchedulerCapturesConsecutiveGameDaysWithoutListingAPI(
 		t.Fatal(err)
 	}
 
-	driver := New(nil, nil, nil, nil)
-	driver.backupMaintenanceInterval = 5 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
+	dbRoot := t.TempDir()
+	store, err := storage.Open(ctx, config.Config{DataDir: dbRoot, DBPath: filepath.Join(dbRoot, "panel.db")})
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	defer store.Close()
+	defer cancel()
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	driver := New(nil, nil, nil, store)
+	driver.backupMaintenanceInterval = 5 * time.Millisecond
+	firstPoll := make(chan struct{})
+	var once sync.Once
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		driver.RunBackupMaintenanceScheduler(ctx, []registry.Instance{{
-			ID: "stardew", DriverID: DriverID, DataDir: dir,
-		}})
+		driver.RunBackupMaintenanceScheduler(ctx, func(ctx context.Context) ([]storage.Instance, error) {
+			items, err := store.ListInstances(ctx)
+			once.Do(func() { close(firstPoll) })
+			return items, err
+		})
 	}()
+	defer func() { cancel(); <-done }()
+	select {
+	case <-firstPoll:
+	case <-time.After(3 * time.Second):
+		t.Fatal("scheduler did not start")
+	}
+	if _, err := store.CreateInstance(ctx, storage.CreateInstanceParams{ID: "new-world", DriverID: DriverID, DataDir: dir, Name: "New", State: storage.InstanceStateRunning}); err != nil {
+		t.Fatal(err)
+	}
 
 	for day := 1; day <= 7; day++ {
 		writeTestSaveGameDay(t, dir, "TestSave", 1, "spring", day)

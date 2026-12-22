@@ -161,7 +161,7 @@ async function testBackgroundSingleflight() {
   assert.ok(results.every((result) => result.jobId === 'job-singleflight'))
   assert.ok(results.some((result) => result.deduped), 'followers should report that the POST was shared')
   assert.equal(requests[0].options.headers['Idempotency-Key'], 'request-1')
-  assert.equal(requests[0].options.headers['X-Anxi-Nexus-Installer'], '0.1.8')
+  assert.equal(requests[0].options.headers['X-Anxi-Nexus-Installer'], '0.1.9')
   assert.deepEqual(JSON.parse(requests[0].options.body), {
     url: downloadURL,
     mod: {
@@ -256,22 +256,24 @@ async function testCaptureIdentityRotation() {
   assert.notEqual(repeatedUnknownFile.requestId, unknownFile.requestId, 'unknown file identities must not be merged')
 }
 
-function panelBridgeHarness(fetchImpl) {
+async function panelBridgeHarness(fetchImpl) {
   const runtimeListeners = []
+  let receive
+  const replies = []
   const context = {
     AbortController,
     URL,
     Uint8Array,
     console,
     crypto: webcrypto,
-    fetch: (...args) => fetchImpl(...args),
+    fetch: (url, opts) => url === '/api/auth/me' ? Promise.resolve({ ok: true, json: async () => ({user: {username:'test'}}) }) : fetchImpl(url, opts),
     setTimeout,
     clearTimeout,
     chrome: {
       runtime: {
         async sendMessage(message) {
           if (message.type === 'GET_CONFIG') return { ok: true, config: extensionConfig(), state: {} }
-          return { ok: true, config: extensionConfig() }
+          return { ok: true, config: { ...extensionConfig(), instanceId: message.instanceId, batchScopeVersion: 1 } }
         },
         onMessage: { addListener(listener) { runtimeListeners.push(listener) } },
       },
@@ -280,15 +282,24 @@ function panelBridgeHarness(fetchImpl) {
       location: { href: 'https://panel.example.test/instances/stardew/mods', origin: 'https://panel.example.test' },
       setTimeout,
       clearTimeout,
-      addEventListener() {},
-      postMessage() {},
+      addEventListener(type, callback) { if (type === 'message') receive = callback },
+      postMessage(data) { replies.push(data) },
     },
   }
   context.globalThis = context
   vm.createContext(context)
   vm.runInContext(sharedSource, context, { filename: 'shared.js' })
   vm.runInContext(panelBridgeSource, context, { filename: 'panel-bridge.js' })
-  return { context, runtimeListeners }
+  await waitFor(() => Boolean(receive), 'bridge not ready')
+  async function register(instanceId) {
+    const requestId = 'register-' + instanceId
+    receive({source:context.window, origin:context.window.location.origin, data: {
+      type: 'PING', requestId, source:'ANXI_PANEL_NEXUS_INSTALL', instanceId,
+    }})
+    await waitFor(() => replies.some(r => r.requestId === requestId && r.ok), 'bridge registration failed')
+  }
+  await register('stardew')
+  return { context, runtimeListeners, register }
 }
 
 function sendPanelInstall(listener, payload) {
@@ -302,7 +313,7 @@ async function testPanelBridgeSingleflightAndFileIdentity() {
   const requests = []
   let releaseFetch
   const fetchGate = new Promise((resolve) => { releaseFetch = resolve })
-  const harness = panelBridgeHarness(async (url, options) => {
+  const harness = await panelBridgeHarness(async (url, options) => {
     requests.push({ url, options })
     await fetchGate
     return jsonResponse({ jobId: 'job-panel' })
@@ -312,6 +323,7 @@ async function testPanelBridgeSingleflightAndFileIdentity() {
   const payload = {
     url: downloadURL,
     instanceId: 'stardew',
+    panelBaseUrl: extensionConfig().panelBaseUrl,
     requestId: 'panel-request-1',
     fileId: 10,
     expectedVersion: '2.9.1',
@@ -326,7 +338,7 @@ async function testPanelBridgeSingleflightAndFileIdentity() {
   assert.equal(firstResult.result.jobId, 'job-panel')
   assert.equal(duplicateResult.result.jobId, 'job-panel')
   assert.equal(requests[0].options.headers['Idempotency-Key'], 'panel-request-1')
-  assert.equal(requests[0].options.headers['X-Anxi-Nexus-Installer'], '0.1.8')
+  assert.equal(requests[0].options.headers['X-Anxi-Nexus-Installer'], '0.1.9')
   assert.deepEqual(JSON.parse(requests[0].options.body), {
     url: downloadURL,
     mod: { modId: 100, name: 'Example', version: '2.9.1' },
@@ -335,7 +347,7 @@ async function testPanelBridgeSingleflightAndFileIdentity() {
   })
 
   const distinctRequests = []
-  const distinctHarness = panelBridgeHarness(async (url, options) => {
+  const distinctHarness = await panelBridgeHarness(async (url, options) => {
     distinctRequests.push({ url, options })
     return jsonResponse({ jobId: `job-${distinctRequests.length}` })
   })
@@ -346,6 +358,12 @@ async function testPanelBridgeSingleflightAndFileIdentity() {
     sendPanelInstall(distinctListener, { ...payload, requestId: '', fileId: 11 }),
   ])
   assert.equal(distinctRequests.length, 2, 'different fileIds must not be merged by the panel bridge')
+  await distinctHarness.register('second')
+  const stale = await sendPanelInstall(distinctListener, payload)
+  assert.equal(stale.ok, false, 'a tab that switched worlds must reject a stale POST')
+  const otherOrigin = await sendPanelInstall(distinctListener, { ...payload, instanceId: 'second', panelBaseUrl: 'https://elsewhere.test' })
+  assert.equal(otherOrigin.ok, false)
+  assert.equal(distinctRequests.length, 2)
 }
 
 function testVersionAwareFileSelection() {
@@ -389,13 +407,15 @@ async function testBatchCarriesLatestVersionAndAllowsLegacyInference() {
     setTimeoutImpl: (callback, delay, ...args) => delay >= 180000 ? 0 : setTimeout(callback, delay, ...args),
   })
   const legacyBatch = await legacyHarness.context.startBatchInstall({
+    ...extensionConfig(),
     batchId: 'batch-missing-version',
     targets: [{ id: 'target-1915', modId: 1915, name: 'Content Patcher', url: pageURL }],
-  }, { tab: { id: 1 } })
+  }, { tab: { id: 1, url: extensionConfig().panelBaseUrl } })
   assert.equal(legacyBatch.items[0].expectedVersion, '')
   assert.equal(legacyBatch.items[0].status, 'opening', 'legacy Panel targets should defer latest-version discovery to Nexus')
 
   const updateBatch = await legacyHarness.context.startBatchInstall({
+    ...extensionConfig(),
     batchId: 'batch-update',
     targets: [{
       id: 'update-1915',
@@ -406,7 +426,7 @@ async function testBatchCarriesLatestVersionAndAllowsLegacyInference() {
       url: pageURL,
       expectedVersion: '2.9.1',
     }],
-  }, { tab: { id: 1 } })
+  }, { tab: { id: 1, url: extensionConfig().panelBaseUrl } })
   assert.equal(updateBatch.items[0].operation, 'update')
   assert.equal(updateBatch.items[0].replaceUniqueId, 'Pathoschild.ContentPatcher')
   const updateCapture = await legacyHarness.context.startCapture({
@@ -415,7 +435,7 @@ async function testBatchCarriesLatestVersionAndAllowsLegacyInference() {
     modId: 1915,
     fileId: 101,
     expectedVersion: '2.9.1',
-  }, { tab: { id: 99 } })
+  }, { tab: { id: updateBatch.items[0].tabId } })
   assert.equal(updateCapture.operation, 'update')
   assert.equal(updateCapture.replaceUniqueId, 'Pathoschild.ContentPatcher')
 }
@@ -434,6 +454,7 @@ async function testBatchTargetsOpenSequentially() {
   })
   const batchId = 'batch-sequential'
   const batch = await harness.context.startBatchInstall({
+    ...extensionConfig(),
     batchId,
     targets: [
       {
@@ -453,7 +474,7 @@ async function testBatchTargetsOpenSequentially() {
         expectedVersion: '1.2.11',
       },
     ],
-  }, { tab: { id: 1 } })
+  }, { tab: { id: 1, url: extensionConfig().panelBaseUrl } })
 
   assert.equal(harness.createdTabs.length, 1, 'only the first batch target may open initially')
   assert.equal(batch.items[0].status, 'opening')
@@ -484,16 +505,68 @@ async function testBatchTargetsOpenSequentially() {
   assert.equal(storedBatch.items[1].status, 'opening')
 }
 
+async function testBatchScopeAcrossTabs() {
+  const posts = []
+  let offline = true
+  const opts = {
+    seedState: {},
+    fetchImpl: async () => { throw new Error('unexpected global panel fallback') },
+    tabMessageImpl: async (id, message) => {
+      if (message.type !== 'PANEL_REMOTE_INSTALL') return { ok: true }
+      posts.push({ id, ...message.payload })
+      if (offline) throw new Error('Receiving end does not exist')
+      return { ok: true, result: { jobId: 'job-a' } }
+    },
+    setTimeoutImpl: (callback, delay, ...args) => delay >= 180000 ? 0 : setTimeout(callback, delay, ...args),
+  }
+  const harness = backgroundHarness(opts)
+  const a = { instanceId:'a', panelBaseUrl:extensionConfig().panelBaseUrl }
+  const b = { instanceId:'b', panelBaseUrl:'https://second.example.test' }
+  const first = {tab:{id:4,url:a.panelBaseUrl}}
+  const second = {tab:{id:5,url:b.panelBaseUrl}}
+  const targets = [{id:'target',modId:100,url:'https://www.nexusmods.com/stardewvalley/mods/100'}]
+  const send = (worker, message, sender) => new Promise(resolve => worker.runtimeListeners[0](message,sender,resolve))
+  const [batchA,batchB] = await Promise.all([
+    harness.context.startBatchInstall({...a,batchId:'A',targets},first),
+    harness.context.startBatchInstall({...b,batchId:'B',targets},second),
+  ])
+  const capture = await harness.context.startCapture({batchId:'A',itemId:'target',modId:100,fileId:10},{tab:{id:batchA.items[0].tabId}})
+  await harness.context.startCapture({batchId:'B',itemId:'target',modId:100,fileId:10},{tab:{id:batchB.items[0].tabId}})
+  assert.equal((await send(harness,{type:'REGISTER_PANEL',...b},second)).ok,true)
+  assert.equal(await harness.context.storeCapturedDownloadUrl(downloadURL, 1, '', {referrer:targets[0].url}),false, 'ambiguous download must not pick a world')
+  await assert.rejects(harness.context.startBatchInstall({...b,batchId:'A',targets},second),/不一致/)
+  await assert.rejects(harness.context.startBatchInstall({...a,batchId:'A',targets},{tab:{...first.tab,id:9}}),/不一致/)
+  assert.equal((await send(harness,{type:'CLEAR_STATE',...b,batchId:'A'},second)).ok,false)
+  await assert.rejects(harness.context.finishInstall(downloadURL,'A:target'),/Receiving end/)
+  offline = false
+  const restarted = backgroundHarness({...opts, seedState: harness.storage[STATE_KEY]})
+  await send(restarted,{type:'REGISTER_PANEL',...b},second)
+  assert.equal((await send(restarted,{type:'GET_BATCH_STATUS',...a,batchId:'A'},first)).ok,true)
+  await restarted.context.finishInstall(downloadURL,'A:target')
+  assert.equal(posts.length,2)
+  for (const post of posts) {
+    assert.equal(post.requestId,capture.requestId)
+    assert.equal(post.panelBaseUrl,a.panelBaseUrl)
+    assert.equal(post.instanceId,'a')
+    assert.equal(post.id,first.tab.id)
+  }
+  assert.equal((await send(restarted,{type:'CLEAR_STATE',...a,batchId:'A'},first)).ok,true)
+  assert.ok(restarted.storage[STATE_KEY].batches.B)
+  assert.ok(restarted.storage[STATE_KEY].captures['B:target'])
+  await assert.rejects(restarted.context.finishInstall(downloadURL,'A:target'),/过期/)
+}
+
 const legacySlowGuard = contentSource.indexOf('if (clickSlow && (document.querySelector("mod-file-download") || findSlowDownloadButton()))')
 const versionAwareDiscovery = contentSource.indexOf('if (!pageInfo.fileId || batch.expectedVersion)', legacySlowGuard)
 assert.ok(legacySlowGuard >= 0, 'legacy Nexus slow-download pages must have an explicit auto-click guard')
 assert.ok(versionAwareDiscovery > legacySlowGuard, 'the slow-download interstitial guard must run before file discovery')
-assert.equal(manifest.version, '0.1.8')
+assert.equal(manifest.version, '0.1.9')
 assert.match(contentSource, /current\.previousElementSibling/)
 assert.match(contentSource, /label\.tagName\.toLowerCase\(\) === "dt"/)
 testVersionAwareFileSelection()
 await testBatchCarriesLatestVersionAndAllowsLegacyInference()
 await testBatchTargetsOpenSequentially()
+await testBatchScopeAcrossTabs()
 await testBackgroundSingleflight()
 await testUpdateContextReachesPanelRequest()
 await testFailureRetryAndWorkerRestart()

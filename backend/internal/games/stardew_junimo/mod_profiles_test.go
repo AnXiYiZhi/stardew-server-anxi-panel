@@ -33,6 +33,27 @@ func TestApplyNewSaveDefaultModStateDisablesNonBuiltInMods(t *testing.T) {
 	}
 }
 
+func TestLegacyModProfileNormalizesUniqueIDWithoutEnablingConflicts(t *testing.T) {
+	dir := t.TempDir()
+	profile := modProfileSave{DefaultEnabled: true, Mods: map[string]modProfileEntry{
+		"unique:Tester.MiXed":    {Enabled: false},
+		"unique:  TESTER.mixed ": {Enabled: true},
+		"folder:KeepCase":        {Enabled: true},
+	}}
+	if err := saveModProfileStore(dir, modProfileStore{Saves: map[string]modProfileSave{"farm": profile}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadModProfileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := got.Saves["farm"]
+	entry, ok := modProfileEntryFor(p, registry.ModInfo{UniqueID: "Tester.Mixed"})
+	if !ok || entry.Enabled || !p.Mods["folder:KeepCase"].Enabled || len(p.Mods) != 2 {
+		t.Fatalf("legacy profile: %#v", p)
+	}
+}
+
 func TestEnsureNewSaveModProfilePreservesActiveModsAndEnablesCreationSet(t *testing.T) {
 	dir := t.TempDir()
 	const saveName = "Frontier_123"
@@ -50,7 +71,7 @@ func TestEnsureNewSaveModProfilePreservesActiveModsAndEnablesCreationSet(t *test
 		t.Fatal(err)
 	}
 	profile := store.Saves[saveName]
-	if profile.DefaultEnabled || !profile.Mods["unique:FlashShifter.FrontierFarm"].Enabled || !profile.Mods["unique:Pathoschild.ContentPatcher"].Enabled || !profile.Mods["unique:Example.Unrelated"].Enabled || profile.Mods["unique:Example.Disabled"].Enabled {
+	if profile.DefaultEnabled || !profile.Mods["unique:flashshifter.frontierfarm"].Enabled || !profile.Mods["unique:pathoschild.contentpatcher"].Enabled || !profile.Mods["unique:example.unrelated"].Enabled || profile.Mods["unique:example.disabled"].Enabled {
 		t.Fatalf("profile = %#v", profile)
 	}
 	if err := moveModFolder(dir, "Frontier Provider", false); err != nil {

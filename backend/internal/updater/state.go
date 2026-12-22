@@ -23,6 +23,13 @@ func (s *StateStore) Path() string { return s.path }
 func (s *StateStore) Read() (DryRunStatus, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	guard, err := lockUpdateReader(s.path)
+	if err != nil {
+		return DryRunStatus{}, err
+	}
+	if guard != nil {
+		defer guard.Close()
+	}
 	data, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return DryRunStatus{}, ErrNoDryRunStatus
@@ -43,6 +50,11 @@ func (s *StateStore) Read() (DryRunStatus, error) {
 func (s *StateStore) Write(status DryRunStatus) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	guard, err := lockUpdateFile(s.path, false)
+	if err != nil {
+		return err
+	}
+	defer guard.Close()
 	if status.Logs == nil {
 		status.Logs = []LogEntry{}
 	}

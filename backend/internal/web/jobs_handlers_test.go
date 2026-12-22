@@ -5,13 +5,161 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/config"
 	sj "github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/games/stardew_junimo"
+	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/jobs"
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/storage"
 )
+
+type jobFlushRecorder struct {
+	*httptest.ResponseRecorder
+	first func()
+}
+
+func (w *jobFlushRecorder) Flush() {
+	w.ResponseRecorder.Flush()
+	if f := w.first; f != nil {
+		w.first = nil
+		f()
+	}
+}
+
+func TestJobStreamReplayAndSlowSubscriber(t *testing.T) {
+	_, store, closeStore := newTestHandlerWithStore(t)
+	defer closeStore()
+	manager := jobs.NewManager(store, slog.Default())
+	handler := NewHandler(Deps{Config: config.Config{DataDir: t.TempDir(), Secret: "test-secret", Version: "test"}, Store: store, Jobs: manager})
+	cookie := setupDockerAdmin(t, handler)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name                         string
+		initial, late, header, query int
+	}{
+		{"finish during flush", 1, 1, 0, 0},
+		{"notification buffer overflow", 1, 70, 0, 0},
+		{"two pages", 1003, 0, 0, 0},
+		{"reconnect header", 1003, 0, 997, 3},
+		{"query ahead", 1003, 0, 4, 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			job, err := store.CreateJob(ctx, storage.CreateJobParams{Type: "test", TargetType: "instance", TargetID: storage.DefaultInstanceID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.StartJob(ctx, job.ID); err != nil {
+				t.Fatal(err)
+			}
+			appendLogs := func(count int) {
+				for i := 0; i < count; i++ {
+					if _, err := manager.AppendLog(ctx, job.ID, storage.JobLogLevelInfo, "test"); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			appendLogs(tc.initial)
+			finish := func() {
+				appendLogs(tc.late)
+				if _, err := store.FailJob(ctx, job.ID, "fixture"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w := &jobFlushRecorder{ResponseRecorder: httptest.NewRecorder()}
+			if tc.late > 0 {
+				w.first = finish
+			} else {
+				finish()
+			}
+			bounded, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			req := httptest.NewRequestWithContext(bounded, http.MethodGet, "/api/jobs/"+job.ID+"/stream?after="+strconv.Itoa(tc.query), nil)
+			req.AddCookie(cookie)
+			req.Header.Set("Last-Event-ID", strconv.Itoa(tc.header))
+			handler.ServeHTTP(w, req)
+			body := w.Body.String()
+			if w.Code != http.StatusOK || strings.Count(body, "event: finished\n") != 1 || !strings.Contains(body, "\"status\":\"failed\"") || strings.LastIndex(body, "event: log") > strings.Index(body, "event: finished") {
+				t.Fatalf("incomplete stream: status=%d bytes=%d", w.Code, len(body))
+			}
+			seq := max(tc.header, tc.query)
+			for _, line := range strings.Split(body, "\n") {
+				if id, ok := strings.CutPrefix(line, "id: "); ok {
+					seq++
+					if id != strconv.Itoa(seq) {
+						t.Fatalf("expected id %d, got %s", seq, id)
+					}
+				}
+			}
+			if seq != tc.initial+tc.late {
+				t.Fatalf("last id %d", seq)
+			}
+		})
+	}
+}
+
+func TestJobsAPIScopesBeforePagingAndKeepsActive(t *testing.T) {
+	handler, store, closeStore := newTestHandlerWithStore(t)
+	defer closeStore()
+	cookie := setupDockerAdmin(t, handler)
+	ctx := context.Background()
+	create := func(world string, active bool) string {
+		t.Helper()
+		job, err := store.CreateJob(ctx, storage.CreateJobParams{Type: "test", TargetType: "instance", TargetID: world})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if active {
+			_, err = store.StartJob(ctx, job.ID)
+		} else {
+			_, err = store.FinishJob(ctx, job.ID)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job.ID
+	}
+	load := func(query string) jobsResponse {
+		t.Helper()
+		w, _ := doJSON(t, handler, http.MethodGet, "/api/jobs"+query, nil, cookie)
+		var page jobsResponse
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil {
+			t.Fatalf("jobs: %d", w.Code)
+		}
+		return page
+	}
+	runA := create("a", true)
+	oldA := create("a", false)
+	oldB := create("b", false)
+	for i := 0; i < 50; i++ {
+		create("b", false)
+	}
+	all := load("")
+	if len(all.Jobs) != 51 || all.Jobs[50].ID != runA || all.NextBefore == "" {
+		t.Fatalf("missing active job in %d results", len(all.Jobs))
+	}
+	a := load("?instanceId=a")
+	if len(a.Jobs) != 2 || a.Jobs[0].ID != oldA || a.Jobs[1].ID != runA || a.NextBefore != "" {
+		t.Fatal("scope must precede limit")
+	}
+	b := load("?instanceId=b")
+	if len(b.Jobs) != 50 || b.NextBefore != b.Jobs[49].ID {
+		t.Fatal("wrong history boundary")
+	}
+	create("b", false)
+	next := load("?instanceId=b&before=" + b.NextBefore)
+	if len(next.Jobs) != 1 || next.Jobs[0].ID != oldB || next.NextBefore != "" {
+		t.Fatal("unstable history pagination")
+	}
+	if len(load("?instanceId=a&before="+b.NextBefore).Jobs) != 0 {
+		t.Fatal("foreign cursor accepted")
+	}
+}
 
 func TestJobsAPIPermissionsAndLifecycle(t *testing.T) {
 	handler, closeStore := newTestHandler(t)

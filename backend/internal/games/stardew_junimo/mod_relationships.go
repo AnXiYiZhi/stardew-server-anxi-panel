@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/games/registry"
 )
@@ -144,7 +145,18 @@ func sortedRelationshipIndexes(seen map[int]bool, mods []registry.ModInfo) []int
 }
 
 func normalizeModUniqueID(uniqueID string) string {
-	return strings.ToLower(strings.TrimSpace(uniqueID))
+	// The map key must agree with strings.EqualFold, including non-ASCII
+	// simple-fold cycles (for example sigma and final sigma).
+	return strings.Map(func(r rune) rune {
+		if unicode.SimpleFold(r) == r {
+			return r
+		}
+		first := r
+		for n := unicode.SimpleFold(r); n != r; n = unicode.SimpleFold(n) {
+			first = min(first, n)
+		}
+		return unicode.ToLower(first)
+	}, strings.TrimSpace(uniqueID))
 }
 
 func modNexusPackageBundleKey(mod registry.ModInfo) string {

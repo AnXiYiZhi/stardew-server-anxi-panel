@@ -11,6 +11,44 @@ import (
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/config"
 )
 
+func TestClearErrorLogsPreservesActiveSequence(t *testing.T) {
+	store, closeStore := newStorageTestStore(t)
+	defer closeStore()
+	ctx := context.Background()
+	for _, running := range []bool{false, true} {
+		job, err := store.CreateJob(ctx, CreateJobParams{Type: "test", TargetType: "instance", TargetID: "world"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if running {
+			if _, err := store.StartJob(ctx, job.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		first, err := store.AppendJobLog(ctx, job.ID, JobLogLevelError, "intermittent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, _, err := store.ClearJobErrorLogs(ctx); err != nil || n != 0 {
+			t.Fatalf("removed active rows: %d %v", n, err)
+		}
+		next, err := store.AppendJobLog(ctx, job.ID, JobLogLevelInfo, "resumed")
+		if err != nil || next.Sequence != first.Sequence+1 {
+			t.Fatalf("sequence after clear: %d %v", next.Sequence, err)
+		}
+		lines, err := store.ListJobLogs(ctx, job.ID, first.Sequence, 100)
+		if err != nil || len(lines) != 1 || lines[0].Sequence != next.Sequence {
+			t.Fatalf("lost resumed row: %v", err)
+		}
+		if _, err := store.FailJob(ctx, job.ID, "done"); err != nil {
+			t.Fatal(err)
+		}
+		if n, m, err := store.ClearJobErrorLogs(ctx); err != nil || n != 1 || m != 1 {
+			t.Fatalf("terminal clear %d %d %v", n, m, err)
+		}
+	}
+}
+
 func TestJobsStorageLifecycle(t *testing.T) {
 	store, closeStore := newStorageTestStore(t)
 	defer closeStore()

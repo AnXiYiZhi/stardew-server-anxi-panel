@@ -51,7 +51,11 @@ type UpdaterService interface {
 	Status() (updater.DryRunStatus, error)
 	StartDryRun(context.Context, string) (updater.DryRunStatus, error)
 	ApplyStatus() (updater.ApplyStatus, error)
-	StartApply(context.Context, string, string) (updater.ApplyStatus, error)
+	StartApplyRequest(context.Context, string, string, string) (updater.ApplyStatus, error)
+}
+
+type mutationGuard interface {
+	BeginMutation() (func(), error)
 }
 
 type DockerService interface {
@@ -157,11 +161,15 @@ func NewHandlerWithError(deps Deps) (http.Handler, error) {
 			DataDir: s.config.DataDir, ContainerRef: hostname, ContainerDataDir: s.config.DataDir,
 			HostInstallDir: s.config.HostInstallDir, HostComposeFile: s.config.HostComposeFile,
 			HostDataDir: s.config.HostDataDir, ComposeProject: s.config.ComposeProject, Logger: logger,
-			Database: deps.Store, DatabasePath: s.config.DBPath,
+			Database: deps.Store, DatabasePath: s.config.DBPath, CurrentVersion: s.config.Version,
 		})
 	}
 	if s.jobs == nil {
-		s.jobs = jobs.NewManager(deps.Store, logger)
+		if guard, ok := s.updater.(mutationGuard); ok {
+			s.jobs = jobs.NewGuardedManager(deps.Store, logger, guard.BeginMutation)
+		} else {
+			s.jobs = jobs.NewManager(deps.Store, logger)
+		}
 	}
 	if s.registry == nil {
 		s.registry = registry.New()
@@ -188,6 +196,19 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A replacement Panel may already answer health probes before the helper
+	// decides whether to keep or roll it back. Never acknowledge writes then.
+	if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		if guard, ok := s.updater.(mutationGuard); ok {
+			release, err := guard.BeginMutation()
+			if err != nil {
+				w.Header().Set("Retry-After", "3")
+				writeError(w, http.StatusServiceUnavailable, updater.CodeUpdateInProgress, "面板正在切换版本或暂时无法确认写入安全，请稍后重试。")
+				return
+			}
+			defer release()
+		}
+	}
 	s.route(w, r)
 }
 

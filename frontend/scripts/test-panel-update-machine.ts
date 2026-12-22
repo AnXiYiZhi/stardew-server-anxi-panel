@@ -6,6 +6,7 @@ import {
   hasGameUpgradeFlow,
   isPanelUpdateActive,
   isPanelUpdateTerminal,
+  matchesPanelApply,
   panelUpdatePhaseLabel,
   panelUpdateSurface,
   reconnectDelay,
@@ -42,6 +43,18 @@ const apply = (phase: PanelUpdateApplyStatus['phase'], progress = 0): PanelUpdat
   originalImage: '', originalDigest: '', selectedImage: '', selectedDigest: '', errorCode: '', error: '', result: '', logs: [],
   startedAt: '', updatedAt: '', finishedAt: null,
 })
+
+const pending = { ...apply('checking'), updateId: 'pending-response', requestId: 'new-request' }
+const current = { ...apply('succeeded'), updateId: 'current', requestId: 'new-request' }
+for (const phase of ['succeeded', 'failed_rolled_back', 'rollback_failed'] as const) {
+  assert.equal(matchesPanelApply(pending, { ...apply(phase), requestId: 'prior' }, 'update-1'), false)
+  assert.equal(matchesPanelApply(pending, { ...current, phase, updateId: 'update-1' }, 'update-1'), false)
+}
+assert.equal(matchesPanelApply(pending, { ...current, toVersion: '0.1.16' }), false)
+assert.equal(matchesPanelApply(pending, { ...current, fromVersion: '0.1.12' }), false)
+assert.equal(matchesPanelApply(pending, { ...current, toVersion: 'v0.1.15' }), true)
+assert.equal(matchesPanelApply(apply('pulling'), current), false)
+assert.equal(matchesPanelApply(apply('pulling'), apply('succeeded')), true)
 
 const dryRun: PanelUpdateDryRunStatus = {
   id: 'dry-1', phase: 'succeeded', targetVersion: '0.1.15', targetImage: '',

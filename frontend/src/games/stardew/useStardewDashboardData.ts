@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { subscribeVisiblePoll } from '../../core/visible-polling'
 import { currentSessionGeneration } from '../../auth-session-events'
+import { reconcileInstanceJobs } from '../../core/job-list'
 import {
+  ApiError,
+  getJob,
   createJobEventSource,
   getLatestJobLogs,
   getHealthDiagnostics,
@@ -85,6 +88,9 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
   const invitePollLastStatusRef = useRef<SteamInviteStatus | null>(null)
   const invitePollRuntimeStateRef = useRef<string | null>(null)
   const jobStreamsRef = useRef<Map<string, EventSource>>(new Map())
+  const knownJobsRef = useRef<Job[]>([])
+  const submittedJobsRef = useRef(new Set<string>())
+  const jobsReadGeneration = useRef(0)
   const activeSaveNameRef = useRef<string | null>(null)
   const [invitePollRequested, setInvitePollRequested] = useState(false)
   const steamInviteEnabled = steamInviteIsEnabled(instanceState)
@@ -305,14 +311,39 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
   }, [instanceId])
 
   const refreshJobs = useCallback(async (signal?: AbortSignal) => {
+    const generation = ++jobsReadGeneration.current
+    const requestSignal = signal ?? dashboardAbortRef.current.signal
+    const stale = () => requestSignal.aborted || !dashboardMountedRef.current || generation !== jobsReadGeneration.current
     try {
-      const res = await getJobs(signal ?? dashboardAbortRef.current.signal)
-      if (signal?.aborted || !dashboardMountedRef.current) return
-      setJobs(res.jobs.filter((job) => job.targetType !== 'instance' || job.targetId === instanceId))
+      const res = await getJobs(requestSignal, { instanceId }).catch(error => {
+        if (!submittedJobsRef.current.size) throw error
+        return { jobs: knownJobsRef.current.filter(job => job.status !== 'running' && job.status !== 'queued') }
+      })
+      if (stale()) return
+      const next = await reconcileInstanceJobs(instanceId, knownJobsRef.current, res.jobs, async id => {
+        try {
+          return (await getJob(id, requestSignal)).job
+        } catch (error) {
+          if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+            if (!stale()) submittedJobsRef.current.delete(id)
+            return null
+          }
+          throw error
+        }
+      }, submittedJobsRef.current)
+      if (stale()) return
+      knownJobsRef.current = next
+      setJobs(next)
     } catch {
       // 保留上次已知任务列表
     }
   }, [instanceId])
+
+  const trackJob = useCallback((id: string) => {
+    if (!id || !dashboardMountedRef.current) return
+    submittedJobsRef.current.add(id)
+    void refreshJobs()
+  }, [refreshJobs])
 
   const appendJobLogs = useCallback((jobId: string, entries: JobLog[]) => {
     if (entries.length === 0) return
@@ -620,6 +651,10 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
     invitePollAttemptsRef.current = 0
     invitePollBudgetExhaustedRef.current = false
     staleInviteCodeRef.current = null
+    submittedJobsRef.current.clear()
+    knownJobsRef.current = []
+    setJobs([])
+    setJobLogsByJobId({})
     setInstanceState(null)
     setInviteCode(null)
     setInviteCodeStatus(null)
@@ -650,6 +685,7 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
     return () => {
       dashboardMountedRef.current = false
       dashboardAbortRef.current.abort()
+      jobsReadGeneration.current += 1
       publicIPRequestGenerationRef.current += 1
       instanceStateRequestGenerationRef.current += 1
       inviteRequestGenerationRef.current += 1
@@ -682,9 +718,16 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
   useEffect(() => {
     const activeJobIds = new Set(
       jobs
-        .filter((job) => job.status === 'queued' || job.status === 'running')
+        .filter((job) => job.targetType === 'instance' && job.targetId === instanceId
+          && (job.status === 'queued' || job.status === 'running'))
         .map((job) => job.id),
     )
+
+    let justFinished = false
+    for (const job of jobs) {
+      if (!activeJobIds.has(job.id) && submittedJobsRef.current.delete(job.id)) justFinished = true
+    }
+    if (justFinished) refreshAfterJobFinished()
 
     for (const [jobId, es] of jobStreamsRef.current) {
       if (!activeJobIds.has(jobId)) {
@@ -711,18 +754,20 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
         }
       })
       es.addEventListener('finished', () => {
+        if (jobStreamsRef.current.get(jobId) !== es) return
         es.close()
         jobStreamsRef.current.delete(jobId)
+        submittedJobsRef.current.delete(jobId)
         refreshAfterJobFinished()
       })
       es.onerror = () => {
-        es.close()
-        jobStreamsRef.current.delete(jobId)
+        if (jobStreamsRef.current.get(jobId) !== es) return
+        if (es.readyState === EventSource.CLOSED) jobStreamsRef.current.delete(jobId)
         void refreshJobs()
         void refreshInstanceState()
       }
     }
-  }, [appendJobLogs, jobs, refreshAfterJobFinished, refreshInstanceState, refreshJobs])
+  }, [appendJobLogs, instanceId, jobs, refreshAfterJobFinished, refreshInstanceState, refreshJobs])
 
   useEffect(() => {
     if (!instanceState?.state) return
@@ -839,6 +884,7 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
     refreshMods,
     refreshPlayers,
     refreshJobs,
+    trackJob,
     refreshHealth,
     applyHealthDiagnostics,
     refreshInviteCode,

@@ -3,6 +3,8 @@ package stardew_junimo
 import (
 	"archive/zip"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,6 +16,34 @@ import (
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/games/registry"
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
+
+func TestImportAndDeleteProtectDisabledMod(t *testing.T) {
+	dir := t.TempDir()
+	active, disabled := modsDir(dir), disabledModsDir(dir)
+	createTestMod(t, disabled, "Pack", "author.old", "Old")
+	config := filepath.Join(disabled, "Pack", "config.json")
+	if err := os.WriteFile(config, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(modManifest{Name: "New", UniqueID: "author.new", Version: "1.0.0", Author: "Test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := createModZip(t, map[string]string{"Pack/manifest.json": string(data)})
+	if _, err := UploadModZipDetailed(dir, archive); err == nil {
+		t.Error("accepted a conflicting folder from another mod")
+	}
+	createTestMod(t, active, "Pack", "author.new", "New")
+	if err := DeleteMod(dir, "Pack"); err == nil {
+		t.Error("deleted an ambiguous folder")
+	}
+	if b, err := os.ReadFile(config); err != nil || string(b) != "keep" {
+		t.Error("disabled configuration changed")
+	}
+	if _, err := os.Stat(filepath.Join(active, "Pack", "manifest.json")); err != nil {
+		t.Error("active folder changed")
+	}
+}
 
 // ── Helper ────────────────────────────────────────────────────────────────────
 
@@ -938,6 +968,35 @@ func TestUploadModZip_RejectsXNBReplacementWithHelpfulError(t *testing.T) {
 	}
 }
 
+func TestUploadModZipUniqueIDUsesOneIdentity(t *testing.T) {
+	for _, pair := range [][2]string{{"Tester.Mixed", "  tester.mIXed  "}, {"Tester.Σ", "tester.ς"}} {
+		t.Run(pair[0], func(t *testing.T) {
+			dir := t.TempDir()
+			manifest := func(id string) string {
+				return fmt.Sprintf("{\"Name\":\"Fixture\",\"UniqueID\":%q,\"Version\":\"1.0.0\"}", id)
+			}
+			a, b := manifest(pair[0]), manifest(pair[1])
+			both := createModZip(t, map[string]string{"One/manifest.json": a, "Two/manifest.json": b})
+			if _, err := UploadModZip(dir, both); err == nil || !strings.Contains(err.Error(), "duplicate UniqueID") {
+				t.Fatalf("same archive: %v", err)
+			}
+			if name, err := FindModByUniqueID(dir, pair[0]); err != nil || name != "" {
+				t.Fatal("partial import")
+			}
+			if _, err := UploadModZip(dir, createModZip(t, map[string]string{"One/manifest.json": a})); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := UploadModZip(dir, createModZip(t, map[string]string{"Two/manifest.json": b})); err == nil || !strings.Contains(err.Error(), "mod_exists") {
+				t.Fatalf("second archive: %v", err)
+			}
+			m, err := ResolveModInfo(dir, strings.TrimSpace(pair[1]))
+			if err != nil || m.UniqueID != pair[0] || m.FolderName != "One" {
+				t.Fatalf("lookup: %s %v", m.UniqueID, err)
+			}
+		})
+	}
+}
+
 func TestUploadModZip_RejectsDuplicateUniqueID(t *testing.T) {
 	dir := t.TempDir()
 	manifest := `{"Name":"Test Mod","UniqueID":"author.testmod","Version":"1.0.0","Author":"Tester"}`
@@ -984,6 +1043,58 @@ func TestUploadModZip_AllowsAlreadyInstalledWhenRemoteInstallIsIdempotent(t *tes
 	}
 	if len(listed) != 1 || listed[0].InstalledAt != firstInstalledAt {
 		t.Fatalf("idempotent skip changed install time: %+v, want %q", listed, firstInstalledAt)
+	}
+}
+
+func TestModUpdateDoubleFailureKeepsOriginalAndRecoveryRecord(t *testing.T) {
+	for _, block := range []bool{false, true} {
+		root := t.TempDir()
+		installed := filepath.Join(root, "Mods")
+		old := filepath.Join(installed, "Old")
+		next := filepath.Join(installed, "New")
+		staged := filepath.Join(root, "stage")
+		for _, path := range []string{old, staged} {
+			if err := os.MkdirAll(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(old, "config.json"), []byte("original"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := publishModUpdate(old, next, staged, "example.pack", func() error {
+			if block {
+				if err := os.WriteFile(old, []byte("external"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return errors.New("metadata write failed")
+		})
+		if err == nil {
+			t.Fatal("expected a metadata error")
+		}
+		copies, globErr := filepath.Glob(filepath.Join(root, ".mod-update-backup-*"))
+		if globErr != nil {
+			t.Fatal(globErr)
+		}
+		path := old
+		if block {
+			if len(copies) != 1 || !strings.Contains(err.Error(), copies[0]) {
+				t.Fatalf("missing recovery location: %v %v", copies, err)
+			}
+			metadata, e := os.ReadFile(filepath.Join(copies[0], "recovery.json"))
+			if e != nil || !strings.Contains(string(metadata), "example.pack") {
+				t.Fatal("lost recovery metadata")
+			}
+			if data, e := os.ReadFile(old); e != nil || string(data) != "external" {
+				t.Fatal("clobbered newly occupied path")
+			}
+			path = filepath.Join(copies[0], "original")
+		} else if len(copies) != 0 {
+			t.Fatal("unnecessary backup left after successful rollback")
+		}
+		if data, e := os.ReadFile(filepath.Join(path, "config.json")); e != nil || string(data) != "original" {
+			t.Fatal("original config lost")
+		}
 	}
 }
 

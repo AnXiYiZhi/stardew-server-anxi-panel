@@ -50,6 +50,11 @@ export function useServerRestartSchedule({ isAdmin, refreshJobs }: RestartSchedu
   }
 
   async function handleSaveRestartSchedule() {
+    if (scheduleDraft.startupTime === scheduleDraft.shutdownTime) {
+      setScheduleError('开启时间和关闭时间不能相同。')
+      setScheduleSaved(null)
+      return
+    }
     setScheduleSaving(true)
     setScheduleError(null)
     setScheduleSaved(null)

@@ -220,7 +220,9 @@ func TestPanelBootstrapCoordinatorsDoNotActOnUnfinishedNewGameOwner(t *testing.T
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	driver.RunBackupMaintenanceScheduler(ctx, []registry.Instance{instance})
+	driver.RunBackupMaintenanceScheduler(ctx, func(context.Context) ([]storage.Instance, error) {
+		return []storage.Instance{{ID: instance.ID, DriverID: instance.DriverID, DataDir: instance.DataDir}}, nil
+	})
 	if _, err := os.Stat(eventPath); err != nil {
 		t.Fatalf("bootstrap backup maintenance consumed owner evidence: %v", err)
 	}

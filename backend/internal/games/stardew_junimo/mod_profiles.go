@@ -70,10 +70,18 @@ func loadModProfileStore(dataDir string) (modProfileStore, error) {
 		store.Saves = map[string]modProfileSave{}
 	}
 	for saveName, profile := range store.Saves {
-		if profile.Mods == nil {
-			profile.Mods = map[string]modProfileEntry{}
-			store.Saves[saveName] = profile
+		// Older records keyed IDs by their spelling. If two such entries
+		// disagree, keep the disabled setting until the owner opts in again.
+		normalized := make(map[string]modProfileEntry, len(profile.Mods))
+		for key, entry := range profile.Mods {
+			key = normalizeModProfileKey(key)
+			if previous, exists := normalized[key]; exists && !previous.Enabled {
+				continue
+			}
+			normalized[key] = entry
 		}
+		profile.Mods = normalized
+		store.Saves[saveName] = profile
 	}
 	return store, nil
 }
@@ -113,8 +121,15 @@ func saveModProfileStore(dataDir string, store modProfileStore) error {
 	return nil
 }
 
+func normalizeModProfileKey(key string) string {
+	if id, ok := strings.CutPrefix(key, "unique:"); ok {
+		return "unique:" + normalizeModUniqueID(id)
+	}
+	return key
+}
+
 func modProfileKey(mod registry.ModInfo) string {
-	if uniqueID := strings.TrimSpace(mod.UniqueID); uniqueID != "" {
+	if uniqueID := normalizeModUniqueID(mod.UniqueID); uniqueID != "" {
 		return "unique:" + uniqueID
 	}
 	return "folder:" + mod.FolderName
@@ -125,9 +140,6 @@ func modProfileEntryFor(profile modProfileSave, mod registry.ModInfo) (modProfil
 		return modProfileEntry{}, false
 	}
 	keys := []string{modProfileKey(mod), "folder:" + mod.FolderName}
-	if strings.TrimSpace(mod.UniqueID) != "" {
-		keys = append(keys, "unique:"+strings.TrimSpace(mod.UniqueID))
-	}
 	for _, key := range keys {
 		if entry, ok := profile.Mods[key]; ok {
 			return entry, true
@@ -249,7 +261,7 @@ func EnsureNewSaveModProfile(dataDir, saveName string, enabledModKeys []string) 
 	enabled := make(map[string]bool, len(enabledModKeys))
 	for _, key := range enabledModKeys {
 		if key = strings.TrimSpace(key); key != "" {
-			enabled[key] = true
+			enabled[normalizeModProfileKey(key)] = true
 		}
 	}
 	store, err := loadModProfileStore(dataDir)
@@ -621,7 +633,13 @@ func ResolveModInfo(dataDir, modID string) (registry.ModInfo, error) {
 		return registry.ModInfo{}, err
 	}
 	for _, mod := range mods {
-		if mod.FolderName == modID || mod.UniqueID == modID {
+		if mod.FolderName == modID {
+			return mod, nil
+		}
+	}
+	key := normalizeModUniqueID(modID)
+	for _, mod := range mods {
+		if key != "" && normalizeModUniqueID(mod.UniqueID) == key {
 			return mod, nil
 		}
 	}

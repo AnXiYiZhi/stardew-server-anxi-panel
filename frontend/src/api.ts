@@ -269,8 +269,11 @@ export function getPlayerModDetails(
   )
 }
 
-export function getJobs(signal?: AbortSignal) {
-  return request<JobsResponse>('/api/jobs', { signal })
+export function getJobs(signal?: AbortSignal, options: { instanceId?: string; before?: string } = {}) {
+  const params = new URLSearchParams()
+  if (options.instanceId) params.set('instanceId', options.instanceId)
+  if (options.before) params.set('before', options.before)
+  return request<JobsResponse>('/api/jobs' + (params.size ? '?' + params.toString() : ''), { signal })
 }
 
 export function clearJobs() {
@@ -281,8 +284,8 @@ export function clearJobErrorLogs() {
   return request<{ ok: boolean; deleted: number; messagesCleared: number }>('/api/jobs/error-logs', { method: 'DELETE' })
 }
 
-export function getJob(id: string) {
-  return request<JobResponse>(`/api/jobs/${encodeURIComponent(id)}`)
+export function getJob(id: string, signal?: AbortSignal) {
+  return request<JobResponse>(`/api/jobs/${encodeURIComponent(id)}`, { signal })
 }
 
 export function getLatestJobLogs(id: string, limit = 1000) {
@@ -885,6 +888,7 @@ export interface PanelUpdateDryRunStatus {
 }
 
 export interface PanelUpdateApplyStatus {
+  requestId?: string
   operationId?: string
   updateId: string
   phase: 'checking' | 'backing_up' | 'pulling' | 'recreating' | 'waiting_health' | 'succeeded' | 'rolling_back' | 'failed_rolled_back' | 'rollback_failed'
@@ -947,8 +951,8 @@ export function checkPanelUpdate() {
   return request<PanelUpdateStatus>('/api/system/update/check', { method: 'POST' })
 }
 
-export function getPanelUpdateDryRunStatus() {
-  return request<PanelUpdateDryRunStatus>('/api/system/update/dry-run')
+export function getPanelUpdateDryRunStatus(signal?: AbortSignal) {
+  return request<PanelUpdateDryRunStatus>('/api/system/update/dry-run', { signal, timeoutMs: 10_000 })
 }
 
 export function runPanelUpdateDryRun(targetVersion: string) {
@@ -962,8 +966,8 @@ export function getPanelUpdateApplyStatus() {
   return request<PanelUpdateApplyStatus>('/api/system/update/apply')
 }
 
-export function applyPanelUpdate(noticeDigest?: string, targetVersion?: string) {
-	return request<PanelUpdateApplyStatus>('/api/system/update/apply', { method: 'POST', body: { confirmFullStack: true, noticeDigest, targetVersion } })
+export function applyPanelUpdate(noticeDigest?: string, targetVersion?: string, requestId?: string) {
+	return request<PanelUpdateApplyStatus>('/api/system/update/apply', { method: 'POST', body: { confirmFullStack: true, noticeDigest, targetVersion, requestId } })
 }
 
 export type FullStackUpgradeStatus = {

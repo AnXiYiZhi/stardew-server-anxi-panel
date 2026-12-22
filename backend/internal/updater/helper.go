@@ -12,6 +12,7 @@ import (
 )
 
 type DryRunOptions struct {
+	RunID          string
 	TargetVersion  string
 	CurrentImage   string
 	ComposeProject string
@@ -57,10 +58,23 @@ func RunDryRun(ctx context.Context, opts DryRunOptions) error {
 	if executor == nil {
 		executor = ExecDocker{}
 	}
+	lease, err := lockUpdateFile(opts.StateFile+".execution", true)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	store := NewStateStore(opts.StateFile)
 	status, err := store.Read()
 	if err != nil && !errors.Is(err, ErrNoDryRunStatus) {
 		return err
+	}
+	if opts.RunID != "" {
+		target, err := NormalizeTargetVersion(opts.TargetVersion)
+		if err != nil || status.ID != opts.RunID || status.Phase != "running" || status.TargetVersion != target {
+			return errors.New("dry-run helper does not own this transaction")
+		}
+	} else if status.ID != "" {
+		return errors.New("dry-run identity required")
 	}
 	if status.ID == "" {
 		started := now().UTC()

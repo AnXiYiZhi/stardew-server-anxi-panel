@@ -18,11 +18,12 @@ function normalizeBackupPolicy(policy: BackupPolicy): BackupPolicy {
 }
 
 type SaveBackupsOptions = {
+  instanceId: string
   isAdmin: boolean
   setBusy: (busy: boolean) => void
 }
 
-export function useSaveBackups({ isAdmin, setBusy }: SaveBackupsOptions) {
+export function useSaveBackups({ instanceId, isAdmin, setBusy }: SaveBackupsOptions) {
   const [backups, setBackups] = useState<BackupInfo[]>([])
   const [backupsLoading, setBackupsLoading] = useState(false)
   const [backupMessage, setBackupMessage] = useState('')
@@ -40,7 +41,7 @@ export function useSaveBackups({ isAdmin, setBusy }: SaveBackupsOptions) {
     setBackupsLoading(true)
     setBackupMessage('')
     try {
-      const result = await getSaveBackups()
+      const result = await getSaveBackups(instanceId)
       // Older panel versions encoded an empty Go slice as null. Keep this
       // boundary defensive so a malformed/legacy response cannot crash the
       // lazy-loaded saves page during its first render on a fresh server.
@@ -55,13 +56,13 @@ export function useSaveBackups({ isAdmin, setBusy }: SaveBackupsOptions) {
     } finally {
       setBackupsLoading(false)
     }
-  }, [isAdmin])
+  }, [instanceId, isAdmin])
 
   async function handleManualBackup(name: string) {
     setBusy(true)
     setBackupMessage('')
     try {
-      await createSaveBackup(name)
+      await createSaveBackup(name, instanceId)
       await loadBackups()
       setBackupMessage('手动备份已创建。')
     } catch (error) {
@@ -75,7 +76,7 @@ export function useSaveBackups({ isAdmin, setBusy }: SaveBackupsOptions) {
     setBackupPolicyBusy(true)
     setBackupMessage('')
     try {
-      const result = await updateSaveBackupPolicy(normalizeBackupPolicy(backupPolicyDraft))
+      const result = await updateSaveBackupPolicy(normalizeBackupPolicy(backupPolicyDraft), instanceId)
       const normalizedPolicy = normalizeBackupPolicy(result.policy)
       setBackupPolicy(normalizedPolicy)
       setBackupPolicyDraft(normalizedPolicy)
@@ -93,7 +94,7 @@ export function useSaveBackups({ isAdmin, setBusy }: SaveBackupsOptions) {
     setBusy(true)
     setBackupMessage('')
     try {
-      await deleteSaveBackup(deleteBackupTarget.name)
+      await deleteSaveBackup(deleteBackupTarget.name, instanceId)
       setDeleteBackupTarget(null)
       await loadBackups()
     } catch (error) {

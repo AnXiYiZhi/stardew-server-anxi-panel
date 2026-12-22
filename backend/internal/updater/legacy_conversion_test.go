@@ -31,7 +31,7 @@ func TestLegacyConversionRejectsStateHelperMismatchBeforeCutover(t *testing.T) {
 		t.Fatal("mismatched persisted transaction was accepted")
 	}
 	status, readErr := store.Read()
-	if readErr != nil || status.Phase != PhaseFailedRolledBack || status.ErrorCode != CodeComposeMetadataInvalid {
+	if readErr != nil || status.UpdateID != "state-id" || status.Phase != PhaseBackingUp || status.ErrorCode != "" {
 		t.Fatalf("status=%+v readErr=%v", status, readErr)
 	}
 }

@@ -5,16 +5,14 @@
   let config = DEFAULT_CONFIG;
   let allowed = false;
   let initError = "";
+  let registeredInstanceId = "";
+  let registration = 0;
 
   function sameOriginAsPanel(panelBaseUrl) {
     try {
       const panelUrl = new URL(normalizePanelBaseUrl(panelBaseUrl));
       const pageUrl = new URL(window.location.href);
-      if (panelUrl.origin === pageUrl.origin) {
-        return true;
-      }
-      const loopbackHosts = new Set(["localhost", "127.0.0.1", "::1"]);
-      return loopbackHosts.has(panelUrl.hostname) && loopbackHosts.has(pageUrl.hostname);
+      return panelUrl.origin === pageUrl.origin;
     } catch {
       return false;
     }
@@ -30,7 +28,7 @@
       method: "GET",
       credentials: "include",
       headers: {
-        "X-Anxi-Nexus-Installer": "0.1.8"
+        "X-Anxi-Nexus-Installer": "0.1.9"
       }
     });
     if (!response.ok) {
@@ -74,7 +72,7 @@
   function panelPostFlightKey(payload, url) {
     const requestId = String((payload && payload.requestId) || "").trim();
     if (requestId) {
-      return `request:${requestId}`;
+      return JSON.stringify([payload.panelBaseUrl, payload.instanceId, requestId]);
     }
     const instanceId = String((payload && payload.instanceId) || DEFAULT_CONFIG.instanceId || "stardew");
     const mod = payload && payload.mod ? payload.mod : {};
@@ -92,6 +90,10 @@
   }
 
   async function postRemoteInstallFromPanel(payload) {
+    if (!registeredInstanceId || payload?.panelBaseUrl !== window.location.origin ||
+        payload.instanceId !== registeredInstanceId) {
+      throw new Error("面板或世界已切换，已阻止提交，请返回发起安装的页面");
+    }
     const url = String((payload && payload.url) || "").trim();
     if (!isNexusArchiveDownloadUrl(url)) {
       throw new Error("missing Nexus CDN ZIP download url");
@@ -100,7 +102,7 @@
     const flight = panelPostFlights.run(panelPostFlightKey(payload || {}, url), async () => {
       const headers = {
         "Content-Type": "application/json",
-        "X-Anxi-Nexus-Installer": "0.1.8"
+        "X-Anxi-Nexus-Installer": "0.1.9"
       };
       if (requestId) {
         headers["Idempotency-Key"] = requestId;
@@ -145,29 +147,31 @@
 
   async function sendToBackground(type, data) {
     if (type === "PING") {
-      const instanceId = data.instanceId || (data.payload && data.payload.instanceId) || DEFAULT_CONFIG.instanceId;
+      const current = ++registration;
+      registeredInstanceId = "";
+      const instanceId = data.instanceId || data.payload?.instanceId || DEFAULT_CONFIG.instanceId;
       const nextConfig = await registerCurrentPanel(instanceId);
-      config = nextConfig ? { ...DEFAULT_CONFIG, ...nextConfig } : { ...config, panelBaseUrl: window.location.origin, instanceId };
-      allowed = sameOriginAsPanel(config.panelBaseUrl);
-      if (!allowed) {
-        throw new Error(`panel origin mismatch after registration: page=${window.location.origin}, extension=${normalizePanelBaseUrl(config.panelBaseUrl)}`);
+      if (current !== registration || nextConfig?.instanceId !== instanceId ||
+          nextConfig.panelBaseUrl !== window.location.origin) {
+        throw new Error("面板或世界已切换，请重新检测扩展");
       }
+      config = { ...DEFAULT_CONFIG, ...nextConfig };
+      registeredInstanceId = instanceId;
+      allowed = true;
       initError = "";
-      const stateResponse = await chrome.runtime.sendMessage({ type: "GET_CONFIG" });
-      return {
-        ok: true,
-        config,
-        state: stateResponse && stateResponse.state
-      };
+      return { ok: true, config };
     }
-    if (type === "START_BATCH_INSTALL") {
-      return chrome.runtime.sendMessage({ type, payload: data.payload || {} });
-    }
-    if (type === "GET_BATCH_STATUS") {
-      return chrome.runtime.sendMessage({ type, batchId: data.batchId || "" });
-    }
-    if (type === "CLEAR_STATE") {
-      return chrome.runtime.sendMessage({ type });
+    if (["START_BATCH_INSTALL", "GET_BATCH_STATUS", "CLEAR_STATE"].includes(type)) {
+      const instanceId = data.instanceId || data.payload?.instanceId;
+      if (!registeredInstanceId && instanceId) await sendToBackground("PING", { instanceId });
+      if (!instanceId || instanceId !== registeredInstanceId) {
+        throw new Error("面板世界与安装批次不一致，请重新检测扩展");
+      }
+      const scope = { panelBaseUrl: window.location.origin, instanceId };
+      if (type === "START_BATCH_INSTALL") {
+        return chrome.runtime.sendMessage({ type, payload: { ...data.payload, ...scope } });
+      }
+      return chrome.runtime.sendMessage({ type, batchId: data.batchId || "", ...scope });
     }
     return { ok: false, error: "unsupported_message" };
   }
@@ -252,7 +256,8 @@
           }));
         return true;
       }
-      if (message && message.type === "BATCH_STATUS_UPDATE") {
+      if (message?.type === "BATCH_STATUS_UPDATE" && registeredInstanceId &&
+          message.batch?.instanceId === registeredInstanceId && message.batch.panelBaseUrl === window.location.origin) {
         window.postMessage({
           source: EXTENSION_SOURCE,
           type: "BATCH_STATUS_UPDATE",

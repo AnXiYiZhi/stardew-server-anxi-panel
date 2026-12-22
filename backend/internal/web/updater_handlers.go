@@ -66,7 +66,11 @@ func (s *server) handleSystemUpdateDryRun(w http.ResponseWriter, r *http.Request
 		}
 		status, err := s.updater.StartDryRun(r.Context(), body.TargetVersion)
 		if validation, ok := updater.IsValidationError(err); ok {
-			writeError(w, http.StatusBadRequest, validation.Code, validation.Message)
+			code := http.StatusBadRequest
+			if validation.Code == updater.CodeUpdateInProgress {
+				code = http.StatusConflict
+			}
+			writeError(w, code, validation.Code, validation.Message)
 			return
 		}
 		if err != nil {
@@ -101,6 +105,7 @@ func (s *server) handleSystemUpdateApply(w http.ResponseWriter, r *http.Request)
 			ConfirmFullStack bool   `json:"confirmFullStack"`
 			NoticeDigest     string `json:"noticeDigest,omitempty"`
 			TargetVersion    string `json:"targetVersion,omitempty"`
+			RequestID        string `json:"requestId,omitempty"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		decoder.DisallowUnknownFields()
@@ -125,10 +130,10 @@ func (s *server) handleSystemUpdateApply(w http.ResponseWriter, r *http.Request)
 			writeError(w, http.StatusConflict, updater.CodeUpdateNotAvailable, "后端当前没有已确认的正式新版本")
 			return
 		}
-		status, err := s.updater.StartApply(r.Context(), versionStatus.CurrentVersion, target)
+		status, err := s.updater.StartApplyRequest(r.Context(), versionStatus.CurrentVersion, target, body.RequestID)
 		if validation, ok := updater.IsValidationError(err); ok {
 			httpStatus := http.StatusConflict
-			if validation.Code == updater.CodeInvalidTargetVersion {
+			if validation.Code == updater.CodeInvalidTargetVersion || validation.Code == "invalid_update_request_id" {
 				httpStatus = http.StatusBadRequest
 			}
 			writeError(w, httpStatus, validation.Code, validation.Message)

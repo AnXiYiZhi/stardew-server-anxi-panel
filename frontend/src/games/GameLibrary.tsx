@@ -182,7 +182,7 @@ function useStardewCatalog(): CatalogState & {
     const stateRequest = getInstanceState(instanceId)
       .then((state) => updateItem({ state, stateLoading: false, stateError: null }))
       .catch((error) => updateItem({ stateLoading: false, stateError: errorMessage(error) }))
-    const jobsRequest = getJobs()
+    const jobsRequest = getJobs(undefined, { instanceId })
       .then((jobsResponse) => {
         const instanceJobs = jobsResponse.jobs.filter(
           (job) => job.targetType === 'instance' && job.targetId === instanceId,

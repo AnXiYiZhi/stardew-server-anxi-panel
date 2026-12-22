@@ -78,3 +78,96 @@ func TestResolveComposeDeploymentValidatesPersistentPanelImageContract(t *testin
 		})
 	}
 }
+
+func TestComposeProbeShutdownDrainsOnlyStartedCommands(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cli := NewDockerCLI()
+	started := make(chan context.Context, 2)
+	finish := make(chan struct{}, 2)
+	result := make(chan error, 2)
+	cli.commandForTest = func(probe context.Context, _ time.Duration, _ ...string) ([]byte, error) {
+		started <- probe
+		select {
+		case <-finish:
+			return []byte("stale"), nil
+		case <-probe.Done():
+			return nil, probe.Err()
+		}
+	}
+	for i := 0; i < 2; i++ {
+		go func() {
+			out, err := cli.composeProbe(ctx, time.Minute, "run", "--rm")
+			if len(out) != 0 {
+				t.Error("used output from a canceled probe")
+			}
+			result <- err
+		}()
+	}
+	first, second := <-started, <-started
+	cancel()
+	done := cli.DrainComposeProbes()
+	if first.Err() != nil || second.Err() != nil {
+		t.Fatal("cancellation killed a docker client between create and start")
+	}
+	if _, err := cli.composeProbe(context.Background(), time.Minute, "run"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("new probe admitted during shutdown: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-done:
+			t.Fatal("shutdown returned before all probes finished")
+		default:
+		}
+		finish <- struct{}{}
+		if err := <-result; !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled probe error = %v", err)
+		}
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("shutdown did not release after the last probe")
+	}
+	if cli.DrainComposeProbes() != done {
+		t.Fatal("repeated shutdown replaced the completion channel")
+	}
+}
+
+func TestComposeProbeRejectsCanceledRequestBeforeCreate(t *testing.T) {
+	cli := NewDockerCLI()
+	cli.commandForTest = func(context.Context, time.Duration, ...string) ([]byte, error) {
+		t.Fatal("created a runner for an abandoned request")
+		return nil, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := cli.composeProbe(ctx, time.Minute, "run"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("probe error = %v", err)
+	}
+	select {
+	case <-cli.DrainComposeProbes():
+	default:
+		t.Fatal("idle shutdown was blocked")
+	}
+}
+
+func TestComposeProbeCancellationHasBoundedGrace(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cli := NewDockerCLI()
+	cli.commandForTest = func(probe context.Context, _ time.Duration, _ ...string) ([]byte, error) {
+		cancel()
+		select {
+		case <-probe.Done():
+			return nil, probe.Err()
+		case <-time.After(5 * time.Second):
+			t.Fatal("stuck Docker command outlived the shutdown budget")
+			return nil, nil
+		}
+	}
+	if _, err := cli.composeProbe(ctx, time.Minute, "run"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation lost: %v", err)
+	}
+}

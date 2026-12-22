@@ -99,7 +99,7 @@ export function GameInstallRail({
     let canceled = false
     setLoading(true)
     setMessage(null)
-    void Promise.all([getInstanceState(targetId), getJobs()])
+    void Promise.all([getInstanceState(targetId), getJobs(undefined, { instanceId: targetId })])
       .then(([stateResponse, jobsResponse]) => {
         if (canceled) return
         setLiveState(stateResponse)

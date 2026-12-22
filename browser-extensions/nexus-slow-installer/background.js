@@ -30,11 +30,43 @@ async function getState() {
   return stored[STATE_KEY] || { capture: null, lastInstall: null };
 }
 
-async function setState(patch) {
-  const state = await getState();
-  const next = { ...state, ...patch };
-  await chrome.storage.local.set({ [STATE_KEY]: next });
-  return next;
+// Chrome storage has no compare-and-swap. Serialize read/modify/write in
+// this worker so simultaneous tabs cannot put stale batches back.
+let pendingWrite = Promise.resolve();
+function mutateState(update) {
+  const result = pendingWrite.then(async () => {
+    const next = update(await getState());
+    await chrome.storage.local.set({ [STATE_KEY]: next });
+    return next;
+  });
+  pendingWrite = result.catch(() => {});
+  return result;
+}
+
+function setState(patch) {
+  return mutateState((state) => ({
+    ...state, ...patch,
+    ...(patch.captures ? { captures: { ...getCaptures(state), ...patch.captures } } : {})
+  }));
+}
+
+function panelScope(payload, sender) {
+  const panelTabId = sender?.tab?.id;
+  const panelBaseUrl = normalizePanelBaseUrl(payload?.panelBaseUrl);
+  const instanceId = String(payload?.instanceId || "").trim();
+  const source = sender?.url || sender?.tab?.url;
+  if (!panelTabId || !instanceId || !panelBaseUrl || !source || new URL(source).origin !== panelBaseUrl) {
+    throw new Error("无法确认发起安装的面板和世界，请刷新面板");
+  }
+  return { panelTabId, panelBaseUrl, instanceId };
+}
+
+function requireBatchScope(batch, target) {
+  if (!batch?.instanceId || !batch.panelBaseUrl || !batch.panelTabId ||
+      batch.panelTabId !== target?.panelTabId || batch.panelBaseUrl !== target?.panelBaseUrl ||
+      batch.instanceId !== target?.instanceId) {
+    throw new Error("面板、世界或标签页与原安装批次不一致，请返回发起安装的页面");
+  }
 }
 
 function captureKeyFrom(payload, sender) {
@@ -52,7 +84,7 @@ function batchContextFromPayload(payload, captureKey) {
   const key = String((payload && payload.captureKey) || captureKey || "");
   let batchId = payload && payload.batchId ? String(payload.batchId) : "";
   let itemId = payload && payload.itemId ? String(payload.itemId) : "";
-  if ((!batchId || !itemId) && key.includes(":")) {
+  if ((!batchId || !itemId) && key.includes(":") && !key.startsWith("tab:")) {
     const parts = key.split(":", 2);
     batchId = batchId || parts[0] || "";
     itemId = itemId || parts[1] || "";
@@ -77,16 +109,12 @@ function getBatches(state) {
 
 function findCapture(state, captureKey) {
   const captures = getCaptures(state);
-  if (captureKey && captures[captureKey]) {
-    return captures[captureKey];
+  if (captureKey && captureKey !== "default") {
+    return captures[captureKey] || (state?.capture?.captureKey === captureKey ? state.capture : null);
   }
-  if (state && state.capture) {
-    return state.capture;
-  }
-  const active = Object.values(captures)
-    .filter((capture) => capture && capture.active && Date.now() <= capture.expiresAt)
-    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-  return active[0] || null;
+  const active = Object.values(captures).filter((item) => item?.active && Date.now() <= item.expiresAt);
+  if (active.length === 1) return active[0];
+  return active.length === 0 && state?.capture?.active ? state.capture : null;
 }
 
 function captureKeyForCapture(state, capture) {
@@ -106,14 +134,10 @@ function captureKeyFromDownloadItem(state, item) {
   if (!referrer) return "";
   const pageInfo = parseNexusPageUrl(referrer);
   if (!pageInfo) return "";
-  const captures = getCaptures(state);
-  for (const [key, capture] of Object.entries(captures)) {
-    if (!capture || !capture.active) continue;
-    if (Number(capture.modId || 0) !== Number(pageInfo.modId || 0)) continue;
-    if (pageInfo.fileId && Number(capture.fileId || 0) !== Number(pageInfo.fileId || 0)) continue;
-    return key;
-  }
-  return "";
+  const matches = Object.entries(getCaptures(state)).filter(([,capture]) => capture?.active &&
+    Date.now() <= capture.expiresAt && Number(capture.modId) === Number(pageInfo.modId) &&
+    (!pageInfo.fileId || Number(capture.fileId) === Number(pageInfo.fileId)));
+  return matches.length === 1 ? matches[0][0] : "";
 }
 
 function captureTargetsMatch(existing, payload) {
@@ -197,30 +221,20 @@ function isBatchFailed(batch) {
 
 async function setBatchItemStatus(batchId, itemId, patch) {
   if (!batchId || !itemId) return null;
-  const state = await getState();
-  const batches = getBatches(state);
-  const batch = batches[batchId];
-  if (!batch) return null;
-  const items = (batch.items || []).map((item) => (
-    item.id === itemId
-      ? { ...item, ...patch, updatedAt: Date.now() }
-      : item
-  ));
-  const nextBatch = {
-    ...batch,
-    items,
-    updatedAt: Date.now()
-  };
-  nextBatch.progress = calculateBatchProgress(nextBatch);
-  nextBatch.status = isBatchFailed(nextBatch)
-    ? "failed"
-    : isBatchComplete(nextBatch)
-      ? "done"
-      : "running";
-  const nextBatches = { ...batches, [batchId]: nextBatch };
-  await setState({ batches: nextBatches });
-  await notifyPanelBatch(nextBatch);
-  return nextBatch;
+  const state = await mutateState((latest) => {
+    const batches = getBatches(latest);
+    const batch = batches[batchId];
+    if (!batch) return latest;
+    const items = batch.items.map((item) => item.id === itemId
+      ? { ...item, ...patch, updatedAt: Date.now() } : item);
+    const nextBatch = { ...batch, items, updatedAt: Date.now() };
+    nextBatch.progress = calculateBatchProgress(nextBatch);
+    nextBatch.status = isBatchFailed(nextBatch) ? "failed" : isBatchComplete(nextBatch) ? "done" : "running";
+    return { ...latest, batches: { ...batches, [batchId]: nextBatch } };
+  });
+  const batch = getBatches(state)[batchId];
+  if (batch) await notifyPanelBatch(batch);
+  return batch || null;
 }
 
 async function notifyPanelBatch(batch) {
@@ -364,21 +378,7 @@ async function startBatchInstall(payload, sender) {
     throw new Error("no install targets");
   }
   const batchId = payload.batchId || `batch_${Date.now()}_${Math.random().toString(16).slice(2)}`;
-  const panelTabId = sender && sender.tab && sender.tab.id ? sender.tab.id : null;
-  const state = await getState();
-  const batches = getBatches(state);
-  const existingBatch = batches[batchId];
-  if (existingBatch) {
-    const nextBatch = panelTabId && existingBatch.panelTabId !== panelTabId
-      ? { ...existingBatch, panelTabId, updatedAt: Date.now() }
-      : existingBatch;
-    if (nextBatch !== existingBatch) {
-      await setState({ batches: { ...batches, [batchId]: nextBatch } });
-    }
-    await notifyPanelBatch(nextBatch);
-    await openNextBatchItem(batchId);
-    return await getBatch(batchId);
-  }
+  const scope = panelScope(payload, sender);
   const now = Date.now();
   const items = targets.map((target, index) => ({
     id: target.id || `item_${index + 1}`,
@@ -399,14 +399,21 @@ async function startBatchInstall(payload, sender) {
     id: batchId,
     status: "running",
     progress: calculateBatchProgress({ items }),
-    panelTabId,
+    ...scope,
     createdAt: now,
     updatedAt: now,
     items
   };
 
-  await setState({ batches: { ...batches, [batchId]: batch } });
-
+  const state = await mutateState((latest) => {
+    const batches = getBatches(latest);
+    if (batches[batchId]) {
+      requireBatchScope(batches[batchId], scope);
+      return latest;
+    }
+    return { ...latest, batches: { ...batches, [batchId]: batch } };
+  });
+  await notifyPanelBatch(getBatches(state)[batchId]);
   await openNextBatchItem(batchId);
 
   return await getBatch(batchId);
@@ -475,7 +482,7 @@ async function postRemoteInstall(downloadUrl, capture, config) {
       credentials: "include",
       headers: {
         "Content-Type": "application/json",
-        "X-Anxi-Nexus-Installer": "0.1.8",
+        "X-Anxi-Nexus-Installer": "0.1.9",
         "Idempotency-Key": capture.requestId
       },
       body: JSON.stringify({
@@ -518,9 +525,7 @@ async function postRemoteInstallViaPanel(downloadUrl, capture, config, mod) {
   }
   const state = await getState();
   const batch = getBatches(state)[capture.batchId];
-  if (!batch || !batch.panelTabId) {
-    return null;
-  }
+  requireBatchScope(batch, config);
   try {
     const response = await chrome.tabs.sendMessage(batch.panelTabId, {
       type: "PANEL_REMOTE_INSTALL",
@@ -532,7 +537,8 @@ async function postRemoteInstallViaPanel(downloadUrl, capture, config, mod) {
         operation: capture.operation === "update" ? "update" : "install",
         replaceUniqueId: String(capture.replaceUniqueId || "").trim(),
         requestId: capture.requestId,
-        instanceId: config.instanceId || DEFAULT_CONFIG.instanceId
+        panelBaseUrl: batch.panelBaseUrl,
+        instanceId: batch.instanceId
       }
     });
     if (!response || !response.ok) {
@@ -541,9 +547,6 @@ async function postRemoteInstallViaPanel(downloadUrl, capture, config, mod) {
     return response.result || {};
   } catch (error) {
     const message = statusTextFromError(error);
-    if (/Receiving end does not exist|Could not establish connection|Extension context invalidated/i.test(message)) {
-      return null;
-    }
     throw new Error(`panel page submit failed: ${message}`);
   }
 }
@@ -786,14 +789,23 @@ async function startCapture(payload, sender) {
   const batchItem = batch && Array.isArray(batch.items)
     ? batch.items.find((item) => item.id === String(payload.itemId || ""))
     : null;
+  if (payload.batchId && (!batchItem || !batch.instanceId || !batch.panelBaseUrl || !batch.panelTabId ||
+      batchItem.modId !== Number(payload.modId) || (batchItem.tabId && batchItem.tabId !== sender?.tab?.id))) {
+    throw new Error("下载标签页与安装批次不一致，请从原面板重新发起");
+  }
+  const target = batch || await getConfig();
   const previousCapture = getCaptures(state)[captureKey];
-  const requestId = captureTargetsMatch(previousCapture, payload)
+  const requestId = previousCapture?.instanceId === target.instanceId &&
+    previousCapture.panelBaseUrl === target.panelBaseUrl && captureTargetsMatch(previousCapture, payload)
     ? requestIdForCapture(previousCapture, captureKey)
     : createInstallRequestId();
   const capture = {
     active: true,
     captureKey,
     requestId,
+    panelBaseUrl: target.panelBaseUrl,
+    instanceId: target.instanceId,
+    panelTabId: target.panelTabId,
     batchId: payload.batchId || "",
     itemId: payload.itemId || "",
     autoSubmit: Boolean(payload.autoSubmit),
@@ -812,7 +824,7 @@ async function startCapture(payload, sender) {
     pendingUrl: ""
   };
   await setState({
-    captures: { ...getCaptures(state), [captureKey]: capture },
+    captures: { [captureKey]: capture },
     capture,
     lastInstall: {
       status: "capturing",
@@ -840,6 +852,7 @@ async function storeCapturedDownloadUrl(downloadUrl, downloadItemId, captureKey,
   const config = await getConfig();
   const state = await getState();
   const matchedCaptureKey = captureKey || captureKeyFromDownloadItem(state, downloadItem);
+  if (downloadItem && !matchedCaptureKey) return false;
   const capture = findCapture(state, matchedCaptureKey);
   if (!capture || !capture.active || Date.now() > capture.expiresAt) {
     return false;
@@ -856,7 +869,7 @@ async function storeCapturedDownloadUrl(downloadUrl, downloadItemId, captureKey,
     }
   }
 
-  const captures = getCaptures(state);
+  if (context.batchId && (capture.batchId !== context.batchId || capture.itemId !== context.itemId)) return false;
   const nextCapture = {
     ...capture,
     batchId: capture.batchId || context.batchId,
@@ -870,7 +883,7 @@ async function storeCapturedDownloadUrl(downloadUrl, downloadItemId, captureKey,
   };
   const capturedFromBrowserDownload = typeof downloadItemId === "number";
   await setState({
-    captures: resolvedCaptureKey ? { ...captures, [resolvedCaptureKey]: nextCapture } : captures,
+    captures: resolvedCaptureKey ? { [resolvedCaptureKey]: nextCapture } : {},
     capture: nextCapture,
     lastInstall: {
       status: "ready",
@@ -928,10 +941,9 @@ async function autoSubmitCapturedDownloadUrl(captureKey, downloadUrl) {
     return;
   }
   const resolvedCaptureKey = captureKey || captureKeyForCapture(state, capture);
-  const captures = getCaptures(state);
   const nextCapture = { ...capture, pendingUrl: downloadUrl, autoSubmitting: true };
   await setState({
-    captures: resolvedCaptureKey ? { ...captures, [resolvedCaptureKey]: nextCapture } : captures,
+    captures: resolvedCaptureKey ? { [resolvedCaptureKey]: nextCapture } : {},
     capture: nextCapture
   });
   try {
@@ -946,7 +958,6 @@ async function finishInstall(downloadUrl, captureKey) {
   if (!isNexusArchiveDownloadUrl(downloadUrl)) {
     throw new Error("还没有拿到 Nexus CDN ZIP 下载链接，不能创建面板安装任务");
   }
-  const config = await getConfig();
   const state = await getState();
   const rawCapture = findCapture(state, captureKey);
   if (!rawCapture || !rawCapture.active || Date.now() > rawCapture.expiresAt) {
@@ -964,10 +975,12 @@ async function finishInstall(downloadUrl, captureKey) {
     autoSubmit: Boolean(rawCapture.autoSubmit || context.autoSubmit),
     closeTabOnComplete: Boolean(rawCapture.closeTabOnComplete || context.autoSubmit)
   };
+  if (capture.batchId) requireBatchScope(getBatches(state)[capture.batchId], capture);
+  const config = capture.instanceId && capture.panelBaseUrl ? capture : await getConfig();
   const postingCapture = { ...capture, pendingUrl: downloadUrl, autoSubmitting: true };
 
   await setState({
-    captures: resolvedCaptureKey ? { ...getCaptures(state), [resolvedCaptureKey]: postingCapture } : getCaptures(state),
+    captures: resolvedCaptureKey ? { [resolvedCaptureKey]: postingCapture } : {},
     capture: postingCapture,
     lastInstall: {
       status: "posting",
@@ -985,16 +998,15 @@ async function finishInstall(downloadUrl, captureKey) {
     });
   }
 
-  const flight = installPostFlights.run(capture.requestId, () => postRemoteInstall(downloadUrl, capture, config));
+  const flightKey = JSON.stringify([config.panelBaseUrl, config.instanceId, capture.requestId]);
+  const flight = installPostFlights.run(flightKey, () => postRemoteInstall(downloadUrl, capture, config));
   try {
     const result = await flight.promise;
     const deduped = Boolean(result.deduped || flight.shared);
     const jobsUrl = panelJobUrl(config, result.jobId || "");
-    const doneState = await getState();
-    const doneCaptures = getCaptures(doneState);
     const doneCapture = { ...postingCapture, active: false, pendingUrl: downloadUrl, jobId: result.jobId || "" };
     await setState({
-      captures: resolvedCaptureKey ? { ...doneCaptures, [resolvedCaptureKey]: doneCapture } : doneCaptures,
+      captures: resolvedCaptureKey ? { [resolvedCaptureKey]: doneCapture } : {},
       capture: doneCapture,
       lastInstall: {
         status: "queued",
@@ -1030,8 +1042,6 @@ async function finishInstall(downloadUrl, captureKey) {
     }
     return { ...result, jobsUrl, deduped };
   } catch (error) {
-    const failedState = await getState();
-    const failedCaptures = getCaptures(failedState);
     const failedCapture = {
       ...postingCapture,
       active: Date.now() <= postingCapture.expiresAt,
@@ -1039,7 +1049,7 @@ async function finishInstall(downloadUrl, captureKey) {
       error: statusTextFromError(error)
     };
     await setState({
-      captures: resolvedCaptureKey ? { ...failedCaptures, [resolvedCaptureKey]: failedCapture } : failedCaptures,
+      captures: resolvedCaptureKey ? { [resolvedCaptureKey]: failedCapture } : {},
       capture: failedCapture,
       lastInstall: {
         status: "failed",
@@ -1086,7 +1096,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           sendResponse({ ok: false, error: "invalid panel url" });
           return;
         }
-        sendResponse({ ok: true, config: await updateConfig({ panelBaseUrl, instanceId: instanceId || DEFAULT_CONFIG.instanceId }) });
+        const scope = panelScope({ panelBaseUrl, instanceId }, sender);
+        const config = await updateConfig({ panelBaseUrl: scope.panelBaseUrl, instanceId: scope.instanceId });
+        sendResponse({ ok: true, config: { ...config, batchScopeVersion: 1 } });
         return;
       }
       case "PING": {
@@ -1098,7 +1110,17 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       }
       case "CLEAR_STATE": {
-        await setState({ capture: null, captures: {}, batches: {}, lastInstall: null });
+        const scope = panelScope(message, sender);
+        await mutateState((state) => {
+          const batch = getBatches(state)[message.batchId];
+          if (!batch) return state;
+          requireBatchScope(batch, scope);
+          const batches = { ...getBatches(state) };
+          delete batches[message.batchId];
+          const keep = (item) => item?.batchId !== message.batchId;
+          const captures = Object.fromEntries(Object.entries(getCaptures(state)).filter(([, item]) => keep(item)));
+          return { ...state, batches, captures, capture: keep(state.capture) ? state.capture : null };
+        });
         sendResponse({ ok: true });
         return;
       }
@@ -1107,7 +1129,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return;
       }
       case "GET_BATCH_STATUS": {
-        sendResponse({ ok: true, batch: await getBatch(message.batchId || "") });
+        const batch = await getBatch(message.batchId || "");
+        if (batch) requireBatchScope(batch, panelScope(message, sender));
+        sendResponse({ ok: true, batch });
         return;
       }
       case "CAPTURE_URL": {

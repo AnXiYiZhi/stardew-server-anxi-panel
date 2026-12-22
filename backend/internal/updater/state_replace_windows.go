@@ -2,7 +2,27 @@
 
 package updater
 
-import "golang.org/x/sys/windows"
+import (
+	"errors"
+	"os"
+
+	"golang.org/x/sys/windows"
+)
+
+func lockUpdateHandle(f *os.File, try, shared bool) error {
+	flags := uint32(windows.LOCKFILE_EXCLUSIVE_LOCK)
+	if shared {
+		flags = 0
+	}
+	if try {
+		flags |= windows.LOCKFILE_FAIL_IMMEDIATELY
+	}
+	err := windows.LockFileEx(windows.Handle(f.Fd()), flags, 0, 1, 0, &windows.Overlapped{})
+	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+		return errUpdateBusy
+	}
+	return err
+}
 
 func atomicReplaceFile(source, target string) error {
 	sourcePtr, err := windows.UTF16PtrFromString(source)

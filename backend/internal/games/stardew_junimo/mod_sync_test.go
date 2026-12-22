@@ -883,7 +883,7 @@ func TestPlayerSyncPowerShellScriptsParse(t *testing.T) {
 		}
 		quotedPath := strings.ReplaceAll(path, "'", "''")
 		command := fmt.Sprintf(`$p='%s'; $tokens=$null; $errors=$null; [System.Management.Automation.Language.Parser]::ParseFile($p, [ref]$tokens, [ref]$errors) | Out-Null; if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }`, quotedPath)
-		cmd := exec.Command("powershell", "-NoProfile", "-Command", command)
+		cmd := exec.Command("pwsh", "-NoLogo", "-NoProfile", "-Command", command)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s failed PowerShell parse: %v\n%s", name, err, out)
@@ -1036,6 +1036,133 @@ func TestPlayerSyncInstallScriptSkipsIdenticalMods(t *testing.T) {
 		if !strings.Contains(installPowerShellScript, snippet) {
 			t.Fatalf("identical mod skip should avoid backup/copy; missing flow %q", snippet)
 		}
+	}
+}
+
+func TestPlayerSyncFullWithoutInstaller(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows sync package")
+	}
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing_%t", existing), func(t *testing.T) {
+			root := t.TempDir()
+			game := filepath.Join(root, "game")
+			put := func(path string, data []byte) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			script := filepath.Join(root, "tools", "install.ps1")
+			put(script, []byte(installPowerShellScript))
+			put(filepath.Join(root, "tools", "vdf.ps1"), []byte(vdfPowerShellScript))
+			put(filepath.Join(game, "Stardew Valley.exe"), []byte("fixture"))
+			if existing {
+				put(filepath.Join(game, "StardewModdingAPI.exe"), []byte("fixture"))
+			}
+			mod := map[string]any{"packaged": true, "uniqueId": "fixture.Full", "folderName": "Demo", "name": "Demo", "version": "1"}
+			manifest, _ := json.Marshal(map[string]any{"packType": "full", "packId": "test", "packVersion": "1", "mods": []any{mod}})
+			put(filepath.Join(root, "pack-manifest.json"), manifest)
+			file, _ := json.Marshal(mod)
+			rel := "payload/mods/Demo/manifest.json"
+			put(filepath.Join(root, rel), file)
+			put(filepath.Join(root, "checksums.sha256"), []byte(fmt.Sprintf("%x  %s\n", sha256.Sum256(file), rel)))
+			out, err := exec.Command("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", script, "-GamePath", game, "-SkipSteamLaunchOptions").CombinedOutput()
+			if err != nil || !strings.Contains(string(out), "StardewModdingAPI.exe\" %command%") {
+				t.Fatalf("missing installation summary: %v %s", err, out)
+			}
+			saved, err := os.ReadFile(filepath.Join(game, ".anxi-sync", "installed.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record struct {
+				SMAPI struct{ Existing, Installed, Bundled *bool }
+				Steam struct{ Skipped bool }
+				Mods  []any
+			}
+			if err := json.Unmarshal(saved, &record); err != nil {
+				t.Fatal(err)
+			}
+			s := record.SMAPI
+			if s.Existing == nil || *s.Existing != existing || s.Installed == nil || *s.Installed || s.Bundled == nil || *s.Bundled || !record.Steam.Skipped || len(record.Mods) != 1 {
+				t.Fatalf("wrong installation record: %+v", record)
+			}
+			if b, err := os.ReadFile(filepath.Join(game, "Mods", "Demo", "manifest.json")); err != nil || string(b) != string(file) {
+				t.Fatal("missing installed files")
+			}
+		})
+	}
+}
+
+func TestPlayerSyncUninstallOwnership(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows sync package")
+	}
+	root := t.TempDir()
+	game := filepath.Join(root, "game")
+	write := func(path, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, body := range map[string]string{"install": installPowerShellScript, "uninstall": uninstallPowerShellScript, "vdf": vdfPowerShellScript} {
+		write(filepath.Join(root, "tools", name+".ps1"), body)
+	}
+	write(filepath.Join(game, "Stardew Valley.exe"), "fixture")
+	write(filepath.Join(game, "StardewModdingAPI.exe"), "fixture")
+	manifest := map[string]any{"packType": "mods_update", "packId": "test", "packVersion": "1"}
+	var mods []map[string]any
+	var checksums string
+	for _, name := range []string{"Identical", "Added", "Replaced", "PlayerChanged"} {
+		mod := map[string]any{"packaged": true, "uniqueId": "fixture." + name, "folderName": name, "name": name, "version": "1"}
+		mods = append(mods, mod)
+		src, _ := json.Marshal(mod)
+		rel := "payload/mods/" + name + "/manifest.json"
+		write(filepath.Join(root, rel), string(src))
+		checksums += fmt.Sprintf("%x  %s\n", sha256.Sum256(src), rel)
+		if name == "Identical" {
+			write(filepath.Join(game, "Mods", name, "manifest.json"), string(src))
+		}
+	}
+	write(filepath.Join(game, "Mods", "Replaced", "old.txt"), "original")
+	manifest["mods"] = mods
+	data, _ := json.Marshal(manifest)
+	write(filepath.Join(root, "pack-manifest.json"), string(data))
+	write(filepath.Join(root, "checksums.sha256"), checksums)
+	run := func(script, option string) {
+		t.Helper()
+		cmd := exec.Command("pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File", filepath.Join(root, "tools", script+".ps1"), "-GamePath", game, option)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v %s", script, err, out)
+		}
+	}
+	run("install", "-SkipSteamLaunchOptions")
+	for _, name := range []string{"Identical", "PlayerChanged"} {
+		write(filepath.Join(game, "Mods", name, "config.json"), "keep")
+	}
+	run("uninstall", "-RestoreBackup")
+	for _, name := range []string{"Identical", "PlayerChanged"} {
+		if b, err := os.ReadFile(filepath.Join(game, "Mods", name, "config.json")); err != nil || string(b) != "keep" {
+			t.Errorf("lost player settings for %s", name)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(game, "Mods", "Added")); !os.IsNotExist(err) {
+		t.Error("new untouched mod was not removed")
+	}
+	if b, err := os.ReadFile(filepath.Join(game, "Mods", "Replaced", "old.txt")); err != nil || string(b) != "original" {
+		t.Error("missing original backup")
+	}
+	write(filepath.Join(game, "Mods", "Replaced", "later.txt"), "later")
+	run("uninstall", "-RestoreBackup")
+	if _, err := os.Stat(filepath.Join(game, "Mods", "Replaced", "later.txt")); err != nil {
+		t.Error("repeated uninstall removed the restored folder")
 	}
 }
 

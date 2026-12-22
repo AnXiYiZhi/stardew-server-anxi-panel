@@ -30,8 +30,9 @@ type stardewSteamAuthRecoveryPayload struct {
 }
 
 type Manager struct {
-	store  *storage.Store
-	logger *slog.Logger
+	store         *storage.Store
+	logger        *slog.Logger
+	beginMutation func() (func(), error)
 
 	mu          sync.Mutex
 	cancels     map[string]context.CancelFunc
@@ -39,14 +40,21 @@ type Manager struct {
 }
 
 func NewManager(store *storage.Store, logger *slog.Logger) *Manager {
+	return NewGuardedManager(store, logger, nil)
+}
+
+// NewGuardedManager keeps a write lease from creation through terminal
+// persistence, including the time after the HTTP request has returned.
+func NewGuardedManager(store *storage.Store, logger *slog.Logger, beginMutation func() (func(), error)) *Manager {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return &Manager{
-		store:       store,
-		logger:      logger,
-		cancels:     map[string]context.CancelFunc{},
-		subscribers: map[string]map[chan Event]struct{}{},
+		store:         store,
+		logger:        logger,
+		beginMutation: beginMutation,
+		cancels:       map[string]context.CancelFunc{},
+		subscribers:   map[string]map[chan Event]struct{}{},
 	}
 }
 
@@ -194,6 +202,21 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (storage.Job, error) {
 		return storage.Job{}, fmt.Errorf("exclusive and idempotent job creation cannot be combined")
 	}
 
+	release := func() {}
+	if m.beginMutation != nil {
+		var err error
+		release, err = m.beginMutation()
+		if err != nil {
+			return storage.Job{}, err
+		}
+	}
+	handedOff := false
+	defer func() {
+		if !handedOff {
+			release()
+		}
+	}()
+
 	createParams := storage.CreateJobParams{
 		Type:           spec.Type,
 		DisplayName:    spec.DisplayName,
@@ -239,7 +262,11 @@ func (m *Manager) Start(ctx context.Context, spec Spec) (storage.Job, error) {
 	m.cancels[job.ID] = cancel
 	m.mu.Unlock()
 
-	go m.run(runCtx, cancel, job, spec.Run)
+	handedOff = true
+	go func() {
+		defer release()
+		m.run(runCtx, cancel, job, spec.Run)
+	}()
 	return job, nil
 }
 

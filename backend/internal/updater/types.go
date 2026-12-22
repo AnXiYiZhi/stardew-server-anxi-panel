@@ -48,6 +48,7 @@ type Capability struct {
 	InstallDir         string `json:"installDir"`
 	CurrentContainer   string `json:"currentContainer"`
 	CurrentImage       string `json:"currentImage"`
+	currentImageID     string // Inspected container content. Keep it out of the public capability response.
 	DataMount          string `json:"dataMount"`
 	DockerAvailable    bool   `json:"dockerAvailable"`
 	ComposeAvailable   bool   `json:"composeAvailable"`
@@ -77,6 +78,7 @@ type DryRunStatus struct {
 type ApplyStatus struct {
 	OperationID      string           `json:"operationId,omitempty"`
 	PinnedTarget     *PanelTarget     `json:"pinnedTarget,omitempty"`
+	RequestID        string           `json:"requestId,omitempty"`
 	UpdateID         string           `json:"updateId"`
 	Phase            string           `json:"phase"`
 	Progress         int              `json:"progress"`

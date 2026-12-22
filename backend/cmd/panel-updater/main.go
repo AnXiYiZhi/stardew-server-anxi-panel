@@ -21,6 +21,11 @@ func main() {
 		runApply()
 	case "convert":
 		runConvert()
+	case "snapshot", "restore":
+		if len(os.Args) != 4 || updater.MigrationDatabase(context.Background(), os.Args[1], os.Args[2], os.Args[3]) != nil {
+			fmt.Fprintln(os.Stderr, "panel database cutover failed")
+			os.Exit(1)
+		}
 	default:
 		fmt.Fprintln(os.Stderr, "unsupported panel-updater operation")
 		os.Exit(2)
@@ -55,6 +60,7 @@ func runConvert() {
 
 func runDryRun() {
 	flags := flag.NewFlagSet("dry-run", flag.ContinueOnError)
+	runID := flags.String("run-id", "", "dry run identity")
 	targetVersion := flags.String("target-version", "", "exact target version")
 	composeProject := flags.String("compose-project", "", "compose project")
 	composeService := flags.String("compose-service", "", "compose service")
@@ -65,7 +71,7 @@ func runDryRun() {
 		os.Exit(2)
 	}
 	if err := updater.RunDryRun(context.Background(), updater.DryRunOptions{
-		TargetVersion: *targetVersion, CurrentImage: *currentImage,
+		RunID: *runID, TargetVersion: *targetVersion, CurrentImage: *currentImage,
 		ComposeProject: *composeProject, ComposeService: *composeService, ComposeFile: *composeFile, StateFile: *stateFile,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "panel updater dry-run failed; inspect the persisted status for details")

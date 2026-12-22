@@ -3,11 +3,29 @@ package storage
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// BackupStoppedDatabase takes the authoritative snapshot after the old Panel
+// has exited. SQLite includes committed WAL frames even after an unclean exit.
+// Refuse missing and empty databases instead of creating an empty rollback point.
+func BackupStoppedDatabase(ctx context.Context, source, target string) error {
+	info, err := os.Lstat(source)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New("missing or invalid source database")
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(source)+"?mode=rw")
+	if err != nil {
+		return err
+	}
+	db.SetMaxOpenConns(1)
+	backupErr := (&Store{db: db}).BackupTo(ctx, target)
+	return errors.Join(backupErr, db.Close())
+}
 
 // BackupTo creates a consistent SQLite snapshot while the WAL database remains
 // online. It deliberately uses VACUUM INTO instead of copying panel.db.
@@ -33,6 +51,16 @@ func (s *Store) BackupTo(ctx context.Context, target string) error {
 	}
 	if err := os.Chmod(target, 0o600); err != nil {
 		return fmt.Errorf("secure database backup: %w", err)
+	}
+	return VerifyDatabaseBackup(ctx, target)
+}
+
+// VerifyDatabaseBackup checks a private, fully written snapshot before it is
+// published or used to replace a stopped database.
+func VerifyDatabaseBackup(ctx context.Context, target string) error {
+	info, err := os.Lstat(target)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return errors.New("missing or invalid database backup")
 	}
 	backupDB, err := sql.Open("sqlite", "file:"+filepath.ToSlash(target)+"?mode=ro")
 	if err != nil {

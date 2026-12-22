@@ -73,6 +73,51 @@ const playerModsUpdateReadme = `Stardew Anxi Panel 模组更新包
 - 卸载脚本只处理本次更新包安装/替换过的 Mod；不会卸载 SMAPI。
 `
 
+const syncModOwnershipScript = `function Assert-ModLeaf([string]$Name) {
+  if ([string]::IsNullOrWhiteSpace($Name) -or $Name -in @(".", "..") -or $Name -ne $Name.TrimEnd(' ', '.') -or $Name.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) {
+    throw "无效的 Mod 目录名"
+  }
+}
+
+function Get-RelativePath([string]$Root, [string]$Path) {
+  $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+  $pathFull = [IO.Path]::GetFullPath($Path)
+  $rootUri = New-Object System.Uri(($rootFull + [IO.Path]::DirectorySeparatorChar))
+  $pathUri = New-Object System.Uri($pathFull)
+  return [Uri]::UnescapeDataString($rootUri.MakeRelativeUri($pathUri).ToString()).Replace("/", "\")
+}
+
+function Get-DirectoryFingerprint([string]$Path) {
+  if (-not (Test-Path -LiteralPath $Path)) { return $null }
+  if ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "不能操作目录链接" }
+  $separator = [string][char]9
+  $entries = New-Object System.Collections.Generic.List[string]
+  $dirs = Get-ChildItem -LiteralPath $Path -Directory -Recurse -Force -ErrorAction Stop |
+    Sort-Object FullName
+  foreach ($dir in $dirs) {
+    if ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "不能操作目录链接" }
+    $relative = (Get-RelativePath $Path $dir.FullName).Replace("\", "/")
+    $entries.Add(("D" + $separator + $relative))
+  }
+  $files = Get-ChildItem -LiteralPath $Path -File -Recurse -Force -ErrorAction Stop |
+    Sort-Object FullName
+  foreach ($file in $files) {
+    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "不能操作文件链接" }
+    $relative = (Get-RelativePath $Path $file.FullName).Replace("\", "/")
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
+    $entries.Add(("F" + $separator + $relative + $separator + $file.Length + $separator + $hash))
+  }
+  $text = [string]::Join([string][char]10, $entries)
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+    return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
+  } finally {
+    $sha.Dispose()
+  }
+}
+`
+
 const installPowerShellScript = `param(
   [string]$GamePath,
   [switch]$SkipSteamLaunchOptions
@@ -329,40 +374,7 @@ function Test-PayloadChecksums([int]$BasePercent = 30, [int]$Span = 20) {
   Show-InstallProgress ($BasePercent + $Span) "payload 完整性校验完成"
 }
 
-function Get-RelativePath([string]$Root, [string]$Path) {
-  $rootFull = [IO.Path]::GetFullPath($Root).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-  $pathFull = [IO.Path]::GetFullPath($Path)
-  $rootUri = New-Object System.Uri(($rootFull + [IO.Path]::DirectorySeparatorChar))
-  $pathUri = New-Object System.Uri($pathFull)
-  return [Uri]::UnescapeDataString($rootUri.MakeRelativeUri($pathUri).ToString()).Replace("/", "\")
-}
-
-function Get-DirectoryFingerprint([string]$Path) {
-  if (-not (Test-Path -LiteralPath $Path)) { return $null }
-  $separator = [string][char]9
-  $entries = New-Object System.Collections.Generic.List[string]
-  $dirs = Get-ChildItem -LiteralPath $Path -Directory -Recurse -Force -ErrorAction SilentlyContinue |
-    Sort-Object FullName
-  foreach ($dir in $dirs) {
-    $relative = (Get-RelativePath $Path $dir.FullName).Replace("\", "/")
-    $entries.Add(("D" + $separator + $relative))
-  }
-  $files = Get-ChildItem -LiteralPath $Path -File -Recurse -Force -ErrorAction SilentlyContinue |
-    Sort-Object FullName
-  foreach ($file in $files) {
-    $relative = (Get-RelativePath $Path $file.FullName).Replace("\", "/")
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file.FullName).Hash.ToLowerInvariant()
-    $entries.Add(("F" + $separator + $relative + $separator + $file.Length + $separator + $hash))
-  }
-  $text = [string]::Join([string][char]10, $entries)
-  $sha = [System.Security.Cryptography.SHA256]::Create()
-  try {
-    $bytes = [Text.Encoding]::UTF8.GetBytes($text)
-    return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
-  } finally {
-    $sha.Dispose()
-  }
-}
+` + syncModOwnershipScript + `
 
 function Invoke-OfficialSMAPIInstaller([string]$InstallerPath, [string]$GameDir) {
   Clear-InstallProgressLine
@@ -383,12 +395,13 @@ function Invoke-OfficialSMAPIInstaller([string]$InstallerPath, [string]$GameDir)
 }
 
 function Install-SMAPIIfBundled([string]$GameDir) {
+  $existing = Test-Path -LiteralPath (Join-Path $GameDir "StardewModdingAPI.exe") -PathType Leaf
   $zip = Get-ChildItem -Path (Join-Path $PackRoot "payload\smapi") -Filter "SMAPI*.zip" -File -ErrorAction SilentlyContinue |
     Sort-Object Name -Descending |
     Select-Object -First 1
   if (-not $zip) {
     Write-Step "未发现包内 SMAPI 安装器；将只安装 Mod，并提示玩家自行安装 SMAPI。"
-    return @{ installed = $false; reason = "smapi_zip_missing" }
+    return @{ installed = $false; bundled = $false; existing = $existing; reason = "smapi_zip_missing" }
   }
   $temp = Join-Path ([IO.Path]::GetTempPath()) ("stardew-smapi-{0}" -f ([guid]::NewGuid()))
   New-Item -ItemType Directory -Force -Path $temp | Out-Null
@@ -404,7 +417,7 @@ function Install-SMAPIIfBundled([string]$GameDir) {
     }
     if (-not $installerExe) {
       Write-Step "未能在 SMAPI ZIP 内找到官方 Windows 安装器。"
-      return @{ installed = $false; reason = "official_installer_not_found"; zip = $zip.Name }
+      return @{ installed = $false; bundled = $true; existing = $existing; reason = "official_installer_not_found"; zip = $zip.Name }
     }
     Write-Step "安装/更新 SMAPI：$($zip.Name)"
     Show-InstallProgress 62 "运行 SMAPI 官方安装器"
@@ -413,7 +426,7 @@ function Install-SMAPIIfBundled([string]$GameDir) {
       throw "SMAPI 官方安装器完成后未发现 StardewModdingAPI.exe。"
     }
     Show-InstallProgress 70 "SMAPI 安装完成"
-    return @{ installed = $true; zip = $zip.Name; method = "official_installer" }
+    return @{ installed = $true; bundled = $true; existing = $existing; zip = $zip.Name; method = "official_installer" }
   } finally {
     Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue
   }
@@ -432,7 +445,7 @@ function Assert-SMAPIAlreadyInstalled([string]$GameDir) {
 function Install-ModPayload([string]$GameDir, [object]$Manifest, [int]$BasePercent = 72, [int]$Span = 16) {
   $modsDir = Join-Path $GameDir "Mods"
   New-Item -ItemType Directory -Force -Path $modsDir | Out-Null
-  $backupId = Get-Date -Format "yyyyMMdd-HHmmss"
+  $backupId = (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [guid]::NewGuid().ToString("N")
   $backupRoot = Join-Path $GameDir ".anxi-sync\backups\$backupId\Mods"
   $backupCreated = $false
   $installed = @()
@@ -443,7 +456,7 @@ function Install-ModPayload([string]$GameDir, [object]$Manifest, [int]$BasePerce
     $index++
     if (-not $mod.packaged) { continue }
     $name = [string]$mod.folderName
-    if ([string]::IsNullOrWhiteSpace($name)) { continue }
+    Assert-ModLeaf $name
     $percent = $BasePercent + [int][Math]::Floor(($index - 1) * $Span / $total)
     Show-InstallProgress $percent ("安装 Mod {0}/{1}: {2}" -f $index, $total, $name)
     $source = Join-Path $PackRoot ("payload\mods\{0}" -f $name)
@@ -453,9 +466,9 @@ function Install-ModPayload([string]$GameDir, [object]$Manifest, [int]$BasePerce
     $target = Join-Path $modsDir $name
     $hadExisting = Test-Path -LiteralPath $target
     $skippedIdentical = $false
+    $sourceFingerprint = Get-DirectoryFingerprint $source
     if ($hadExisting) {
       Show-InstallProgress $percent ("比对 Mod {0}/{1}: {2}" -f $index, $total, $name)
-      $sourceFingerprint = Get-DirectoryFingerprint $source
       $targetFingerprint = Get-DirectoryFingerprint $target
       if ($sourceFingerprint -and $sourceFingerprint -eq $targetFingerprint) {
         $skippedIdentical = $true
@@ -480,6 +493,8 @@ function Install-ModPayload([string]$GameDir, [object]$Manifest, [int]$BasePerce
       version = [string]$mod.version
       hadExisting = $hadExisting
       skippedIdentical = $skippedIdentical
+      installedFingerprint = $sourceFingerprint
+      removed = $false
     }
     if (-not $skippedIdentical) {
       Write-Step "已安装 Mod：$name"
@@ -491,6 +506,8 @@ function Install-ModPayload([string]$GameDir, [object]$Manifest, [int]$BasePerce
   return @{ backupId = $resultBackupId; mods = $installed }
 }
 
+$gameDir = $null
+$recordWritten = $false
 try {
   Show-InstallProgress 2 "开始"
   Write-Step "开始安装 Stardew 玩家同步包。"
@@ -523,9 +540,9 @@ try {
   }
   $modResult = Install-ModPayload $gameDir $manifest -BasePercent 72 -Span 16
 
-  $steamResult = @{ configured = $false; skipped = $true; reason = "skipped" }
+  $steamResult = @{ configured = $false; skipped = $true; reason = "skipped"; launchOptions = $null }
   if ($packType -eq "mods_update") {
-    $steamResult = @{ configured = $false; skipped = $true; reason = "mods_update_pack" }
+    $steamResult.reason = "mods_update_pack"
     Show-InstallProgress 90 "跳过 Steam 启动项"
     Write-Step "模组更新包已跳过 Steam 启动项配置。"
   } elseif (-not $SkipSteamLaunchOptions) {
@@ -552,6 +569,7 @@ try {
     logPath = $LogPath
   }
   $installed | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $stateDir "installed.json") -Encoding UTF8
+  $recordWritten = $true
   Complete-InstallProgress "安装完成"
 
   Write-Host ""
@@ -559,7 +577,7 @@ try {
   $smapiSummary = "未随包安装"
   if ($smapiResult.installed) {
     $smapiSummary = "已安装/更新"
-  } elseif ($smapiResult.existing) {
+  } elseif ($smapiResult.ContainsKey("existing") -and $smapiResult.existing) {
     $smapiSummary = "已存在，本次未改动"
   }
   Write-Host ("SMAPI：{0}" -f $smapiSummary)
@@ -577,7 +595,10 @@ try {
   Write-Host ("Steam 启动项：{0}" -f $steamSummary)
   if ($steamReason -ne "mods_update_pack") {
     $smapiExePath = Join-Path $gameDir "StardewModdingAPI.exe"
-    $launchOptionsText = $steamResult.launchOptions
+    $launchOptionsText = $null
+    if ($steamResult.ContainsKey("launchOptions")) {
+      $launchOptionsText = $steamResult.launchOptions
+    }
     if (-not $launchOptionsText) {
       $launchOptionsText = '"{0}" %command%' -f $smapiExePath
     }
@@ -587,6 +608,10 @@ try {
   }
   Write-Host "日志：$LogPath"
 } catch {
+  if ($recordWritten) {
+    Write-Warning "已完成安装并保存记录，但无法显示完整摘要。请查看日志，无需重复安装。"
+    return
+  }
   if ($gameDir) {
     Fail-WithRestoreHint $_.Exception.Message $gameDir
   }
@@ -604,6 +629,7 @@ Set-StrictMode -Version 2.0
 
 $PackRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 . (Join-Path $PackRoot "tools\vdf.ps1")
+` + syncModOwnershipScript + `
 
 function Resolve-GameDirForUninstall([string]$InputPath) {
   if ($InputPath -and (Test-Path (Join-Path $InputPath ".anxi-sync\installed.json"))) {
@@ -628,23 +654,43 @@ $installedPath = Join-Path $stateDir "installed.json"
 if (-not (Test-Path -LiteralPath $installedPath)) {
   throw "未找到安装记录：$installedPath"
 }
-$installed = Get-Content -Path $installedPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$installed = Get-Content -LiteralPath $installedPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $modsDir = Join-Path $gameDir "Mods"
+if ($installed.backupId) { Assert-ModLeaf ([string]$installed.backupId) }
 $backupMods = Join-Path $stateDir ("backups\{0}\Mods" -f $installed.backupId)
 
 foreach ($mod in $installed.mods) {
   $name = [string]$mod.folderName
-  if ([string]::IsNullOrWhiteSpace($name)) { continue }
+  Assert-ModLeaf $name
+  $keys = @($mod.PSObject.Properties.Name)
+  if ($keys -notcontains "skippedIdentical" -or $mod.skippedIdentical) { continue }
+  if ($keys -notcontains "installedFingerprint" -or -not $mod.installedFingerprint -or $keys -notcontains "removed") {
+    Write-Warning "旧记录无法确认文件归属，已保留 $name"
+    continue
+  }
+  if ($mod.removed) { continue }
   $target = Join-Path $modsDir $name
+  $backup = Join-Path $backupMods $name
+  if ($RestoreBackup -and $mod.hadExisting -and (-not $installed.backupId -or -not (Test-Path -LiteralPath $backup -PathType Container))) {
+    Write-Warning "找不到旧版备份，已保留 $name"
+    continue
+  }
   if (Test-Path -LiteralPath $target) {
+    if ((Get-DirectoryFingerprint $target) -ne $mod.installedFingerprint) {
+      Write-Warning "安装后内容有变化，已保留 $name 和原备份"
+      continue
+    }
     Remove-Item -LiteralPath $target -Recurse -Force
     Write-Host "已移除本包 Mod：$name"
   }
-  $backup = Join-Path $backupMods $name
-  if ($RestoreBackup -and (Test-Path -LiteralPath $backup)) {
+  if ($RestoreBackup -and $mod.hadExisting -and (Test-Path -LiteralPath $backup)) {
     Copy-Item -LiteralPath $backup -Destination $target -Recurse -Force
     Write-Host "已恢复备份 Mod：$name"
   }
+  $mod.removed = $true
+  $record = Join-Path $stateDir ("installed." + [guid]::NewGuid().ToString("N") + ".tmp")
+  $installed | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $record -Encoding UTF8
+  [IO.File]::Replace($record, $installedPath, (Join-Path $stateDir "installed.previous.json"))
 }
 
 Write-Host "卸载完成。SMAPI 不会被自动卸载；如需移除请使用 SMAPI 官方卸载器。"

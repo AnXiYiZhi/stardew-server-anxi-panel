@@ -557,6 +557,16 @@ mv -f "$env_staging" "$env_file"
 
 legacy_name="${panel_container}-legacy-${timestamp,,}"
 cutover_started=0
+recreate_attempted=0
+snapshot_ready=0
+migration_db() {
+  /app/panel-updater "$1" "$MIGRATION_DATABASE_BACKUP" "$MIGRATION_DATABASE_RELATIVE"
+}
+legacy_stopped() {
+  local observed
+  observed="$("${DOCKER[@]}" inspect -f '{{.State.Status}}' "$legacy_name")" || return 1
+  [[ "$observed" == exited || "$observed" == dead ]]
+}
 files_replaced=1
 restore_deployment_files() {
   if [[ "$compose_existed" == "1" ]]; then
@@ -576,18 +586,20 @@ rollback() {
   trap - ERR INT TERM
   red "$reason"
   if [[ "$cutover_started" == "1" ]]; then
-		"${DOCKER[@]}" rm -f "$panel_container" >/dev/null 2>&1 || true
-		if "${DOCKER[@]}" inspect "$legacy_name" >/dev/null 2>&1; then
-			if [[ -n "${MIGRATION_DATABASE_BACKUP:-}" && -n "${MIGRATION_DATABASE_RELATIVE:-}" ]]; then
-				[[ "$MIGRATION_DATABASE_BACKUP" == /data/updater/backups/*/panel.db ]] || die "数据库备份路径不安全。"
-				[[ "$MIGRATION_DATABASE_RELATIVE" != /* && "$MIGRATION_DATABASE_RELATIVE" != *..* && "$MIGRATION_DATABASE_RELATIVE" != *$'\n'* ]] || die "数据库相对路径不安全。"
-				cp -p "$MIGRATION_DATABASE_BACKUP" "$host_data_dir/$MIGRATION_DATABASE_RELATIVE" || die "恢复旧 Panel 数据库失败。"
-				rm -f "$host_data_dir/$MIGRATION_DATABASE_RELATIVE-wal" "$host_data_dir/$MIGRATION_DATABASE_RELATIVE-shm"
-			fi
-			"${DOCKER[@]}" rename "$legacy_name" "$panel_container" >/dev/null 2>&1 || true
-      "${DOCKER[@]}" update --restart="${original_restart_policy:-no}" "$panel_container" >/dev/null 2>&1 || true
-      "${DOCKER[@]}" start "$panel_container" >/dev/null 2>&1 || true
+    if [[ "$recreate_attempted" == 1 ]]; then
+      local names
+      names="$("${DOCKER[@]}" ps -a --format '{{.Names}}')" || die "无法确认新版容器状态，已保留数据库。"
+      if grep -Fxq -- "$panel_container" <<<"$names"; then
+        "${DOCKER[@]}" rm -f "$panel_container" >/dev/null || die "新版容器未安全移除，已保留数据库。"
+      fi
+      legacy_stopped || die "无法确认旧面板已停止，已保留数据库。"
+      if [[ "$snapshot_ready" == 1 ]]; then
+        migration_db restore || die "数据库恢复失败，已保留快照并停止启动。"
+      fi
     fi
+    "${DOCKER[@]}" rename "$legacy_name" "$panel_container" || die "恢复旧容器名称失败。"
+    "${DOCKER[@]}" update --restart="${original_restart_policy:-no}" "$panel_container" >/dev/null || die "恢复旧容器重启策略失败。"
+    "${DOCKER[@]}" start "$panel_container" >/dev/null || die "恢复旧容器失败。"
   fi
   [[ "$files_replaced" == "0" ]] || restore_deployment_files
   red "已尝试恢复旧 Panel。备份目录：$backup_dir"
@@ -599,7 +611,13 @@ trap 'rollback "迁移被异常中断。"' ERR INT TERM
 cutover_started=1
 "${DOCKER[@]}" stop -t 45 "$legacy_name" >/dev/null || rollback "旧 Panel 未能安全停止。"
 "${DOCKER[@]}" update --restart=no "$legacy_name" >/dev/null || rollback "无法关闭旧容器的自动重启策略。"
-
+legacy_stopped || rollback "旧容器停止状态无法确认。"
+if [[ -n "${MIGRATION_DATABASE_BACKUP:-}" || -n "${MIGRATION_DATABASE_RELATIVE:-}" ]]; then
+  [[ -n "${MIGRATION_DATABASE_BACKUP:-}" && -n "${MIGRATION_DATABASE_RELATIVE:-}" ]] || rollback "数据库快照参数不完整。"
+  migration_db snapshot || rollback "切换前数据库快照失败。"
+  snapshot_ready=1
+fi
+recreate_attempted=1
 if ! "${DOCKER[@]}" compose --project-name "$DEFAULT_PROJECT" --env-file "$env_file" -f "$compose_file" up -d --pull never --no-deps panel; then
   rollback "新版 Panel 创建失败。"
 fi

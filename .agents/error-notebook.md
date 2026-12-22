@@ -168,6 +168,7 @@
 
   最近补充（2026-10-29，native OCI导入metadata）：一次已成功的073 cache load后，原postcheck只在固定synthetic unhealthy073的Parent/Descriptor表示失败。原artifact index的3项annotations与导入后逐项相等，原Parent精确指向healthy root而导入后为null；Config/RootFS/ID/全部aliases及其它字段保持。来源以固定Engine源码、原fullinspect、原archive与实际postinspect的精确proof闭合，原rawExact=false、原failed/native load原样保存；新finish073仅0load只读接收。仅此固定对象/两表示差异可接收，不能忽略整个metadata、把摘要当fullinspect基线、重load或把rawExact改true。
 - 最近补充（2026-10-28，Docker进程探针）：docker top -eo args缺PID列而exit1；真实默认列已支持，改bare docker top并仅在内存判断SteamCMD，不打印或落盘可能含密码的完整参数。另误将原世界server名用于fresh daemon，inspect返回不存在；先枚举该专属daemon真实容器并核归属，再以确切名称读取，不能跨夹具套名称。原两个Steam任务终态和新请求ID独立保留，不因诊断失败重发动作。
+- 2026-12-22 最近复发（Windows，pwsh 7，Docker Desktop）隔离 DinD 的只读进程检查省去了 PID 列，`docker top` 报 `Couldn’t find PID field`，退出 1。原因是 Docker 需要 PID 翻译容器进程。已核对原容器身份后使用 `docker top <name> -eo pid,comm,etime,state,pcpu`，只输出任务内进程名和运行时长等安全字段，原测试继续运行。已将列约束纳入 AGENTS.md，适用于自定义进程视图。
 - 最近补充（2026-10-28，证据路径与检索复发）：递归库存混入合成loader测试副本并截断、读取尚未生成的候选identity，以及猜测handler/目录/attempt名称，均停止在只读阶段。对rg --files结果先按精确父目录过滤并限总量，契约声明不代表文件存在；先Test-Path、读取当前runner的真实receipt路径。含源码引号的模式改纯函数/错误码标识符定位后短段读取，继续强制既有AGENTS库存/引号/退出码规则，不以有效前项遮盖后项错误。
 
   最近复发/补充（2026-11-04，pwsh7/只读检索）：在frontend工作目录查询backend，以及 `rg --files scripts internal`、猜测不存在的 saves_handlers.go，均exit2且零业务写入。改完整捕获真实库存及退出码后在内存限量，已确认叶子先Test-Path；重复规则落实为忽略目录的 search-confirmed-file.ps1（workspace containment、唯一库存成员、现存叶子和单文件literal rg守卫），不再靠猜路径。080探测的只读投影又先索引可空Labels，随后把current.images keyed object与base无images误当同一数组，均在API前失败；先键/类型/存在性，再取current.images.panel.archive真实FileRef，并逐项核SHA。沿用既有库存、typed ABI与退出码规则，原失败保留。
@@ -308,6 +309,7 @@
 - 跨代理产物与外部patch补充：Auth测试在workflow写入齐备前启动，FileNotFoundError；先确认helper/workflow/真实OCI fixture及ready状态再跑完整55项v2，以齐备后的终态证明为准。官网外部patch曾多套一层加号使一行暂存为++，短段复核纠正后新增内存验证器拒绝该形态，并唯一上下文验证四阶段补丁顺序，未进入源码。后续依赖产物成功+存在后才启动下游，嵌套patch每层单独审查实际文本。 最近复发/补充（2026-10-27–28）：4个协作槽位占满时恢复已完成审查也会被容量守卫拒绝，零执行后复用当前审查链，不用新聊天/worktree绕过；send_message只给已完成代理排队消息，不会启动新turn，先list_agents确认状态，需执行的新修复用followup_task，不能把已发送消息当成任务已运行。 最近补充（2026-10-28回归工具）：带动态临时路径递归清理的PowerShell变异测试包装器被自动审批策略CreateProcess拒绝，零执行且未给更细原因；改为不含递归删除、保留精确变异输入的安全方式，4项真实命令负向均通过，不重放原载荷。
 - Python变更输入审计：`git ls-files --others -z` 无未跟踪文件时返回空字节；直接strip/split得到单个空字符串，路径检查误把仓库根当缺失文件并在git add前退出1。改为分割后过滤空值，空清单是合法状态；仅复跑该审计，未重复已通过的产品门禁。预防：解析NUL分隔命令输出同时覆盖0/1/多条情况，不能把空输出视为含空路径的清单。补记时旧顶部上下文已有协作增量，首hunk未匹配；先读取当前9行后改用唯一章节锚点，未继续执行尚未成功的下游命令。
 - 复用候选补丁补充：为fresh门禁添加条件包裹时，两次长hunk手工省略原空行导致apply_patch拒绝；首轮零修改，第二轮仅前两份独立补丁成功，后续fresh补丁未执行。先读取当前精确范围，改成唯一首尾边界的短hunk，逐项检查实际diff与PowerShell/Bash语法；禁止把编排中前项成功当作全部成功。主代理已获通知将“结构包裹使用唯一边界短hunk，不手抄长段空行”提升到AGENTS预防规则。 最近复发（2026-10-27冷恢复）：输出字段补丁用了旧v1上下文，apply_patch原子拒绝且两文件均未变；按当前v2尾段重新定位后才修改。沿用唯一短锚点，不在旧载荷上局部续写。
+  最近补充（2026-12-22，Windows pwsh 7 与 functions.exec）。源码清单的内联正则未闭合，编排报 SyntaxError，未调用 Shell。改用独立最小骨架和已核对的路径匹配条件。同一 Go 文件相邻修改各带三行上下文，其中一行重复，apply_patch 校验拒绝。确认文件未改后将相邻片段合并，并在生成时扣除前段用过的上下文，再分别核验命中点。迁移脚本编辑期间 bash -n 发现遗漏 fi，补齐后语法检查与夹具通过。多段补丁和嵌套条件都应先验证边界，再启动后续测试。
 
 - PowerShell发布输入审计：把原生命令和退出码判断串在 `[bool](git ...; $LASTEXITCODE -eq 0)` 中导致 ParserError/Missing closing ')'，解析阶段零执行。立即用已验证最小exec骨架核对状态，随后把审计改为外部Python脚本，独立执行git并保存returncode；235个已确认输入的BOM/混合换行和独立目录ignore检查通过。预防：类型转换圆括号仅放表达式，原生命令/退出码先独立保存；复杂只读审计写任务脚本，不在属性值中压缩语句序列。 最近复发/补充（2026-10-27）：只读换行探针把语句式foreach直接接管道而ParserError，零读取/写入后以完整ForEach-Object骨架替换。冷恢复包装器另遇终止异常但LASTEXITCODE为null；统一ErrorAction Stop、try/catch及明确exit 1，null不是native成功。此类包装器检查必须覆盖PowerShell异常与native退出两条路径。
 
@@ -345,6 +347,8 @@
 - ACR恢复工具补充（2026-10-26）：Buildx默认证明附件使用OCI empty-config，ACR拒收；首次失败已把原平台manifest保存到Docker Hub。`imagetools create --prefer-index=false`仍自动复制referrer，第一次恢复也被拒绝，不能凭单平台选项假定附件已被排除。核对精确runner镜像官方Readme及command/version探针，复用预装Skopeo1.13.3，以 `copy --preserve-digests` 只复制原平台内容；验证原index成员关系、原source/版本/上游/归档SHA/UTC构建时间与三仓digest后成功，没有重建或移动Git tag。正常发布固定provenance/sbom=false，测试禁止恢复流程再使用imagetools create。新恢复ShellCheck先捕获未使用的attempt计数器，补实际HTTP探针计数输出后通过。
 
 - 续验补充（2026-10-26，pwsh7/Node/隔离DinD）：编译后的 Go 测试二进制参数 `-test.run` / `-test.v` 经 PowerShell 未整体引用时被误拆为 `-test`，退出2并保留帮助输出；正确做法为独立参数数组，使用 `'-test.run=<完整模式>'`、`'-test.v'`、`'-test.timeout=20m'` 后 `& docker @arguments`，随后只读审计及3项updater集成通过。读取源码再次猜不存在的 docker/client.go；库存守卫在读取前拒绝，真实定义在 types.go。余下检索固定一个已确认目录与 `-g` 文件过滤，不在命中后追加猜测路径。
+- 2026-12-22 最近复发（Windows，pwsh 7，隔离 DinD）直接传裸 `-test.v` 等带点选项再次被拆成 `-test`，退出 2，仅打印用法，隔离 daemon 无业务容器。核对帮助和空容器清单后，全部改用 `@('/review/integration/updater.test','-test.v','-test.run=^TestDockerIntegration','-test.timeout=10m','-test.count=1')` 字符串数组展开，参数不再被拆。规则已加入项目 AGENTS.md，适用于所有直接运行的 Go 测试二进制。
+- 最近补充（2026-12-22，Windows pwsh 7.6.9，原生参数展开）用 `$exact = if (...) { @($image) } else { $refs }` 给 `docker image save` 组参。单元素分支的输出被展开成标量字符串，`@exact` 再逐字符传参，报 `No such image: l:latest` 并退出 1。确认内外均无目标归档后，改用 `[string[]]$exact = @(if (...) { $image } else { $refs })` 并断言个数和首项，再展开到原生命令。适用于所有动态单项与多项共用的 argv。
 - 续验 HTTP 制品补充（2026-10-26）：Node fetch 自动解压使 gzip 原始摘要校验失真；改为 Node http 接收原始字节并显式请求 Accept-Encoding。宿主重压缩与 Linux 镜像 gzip 字节不同，即使解压内容相同也不能冒充原制品；复用224个实际 HTTP identity/gzip 表示，逐项核对原始 SHA 与解压后内容。Go embed 默认不含隐藏占位文件，原始404资源保持404；失败目录与通过证明分别保留。
 - 续验异步契约补充（2026-10-26）：full-stack cancel 实际返回202，首次按200断言失败时请求已经接受；先核对同一op已取消、下一stop尚未发出，再续接独立stop。stop状态可能先于job终态，复位守卫准确阻止仍有1个job的夹具改写；仅等待原job结束，不重放stop。终态版本弹窗可能自动打开，首次 isVisible 检查与点击间有竞争；prepare在任何POST前超时后，改为fresh DOM检查及短点击失败后核对已打开弹窗，原请求未提交才允许新prepare。
 - 续验夹具复位补充（2026-10-26）：将本任务Panel复位072后残留已结束的073 apply-status，使旧UI没有升级按钮；先证明无新apply/活跃helper/job，再归档旧夹具状态，不能当作真实升级缺陷。scoped apply会把PANEL_IMAGE固定为裸sha256 ID，复位守卫不能只允许tag；两次守卫失败均在目标改写前停止，读取实际非敏感image字段后精确匹配。旧072不认识已结束的新格式junimo-update/junimo140-group记录时，start500且未接受job；只在两服务停机、操作已终态且归档备份后移出这些测试元数据，随后独立启动。以上仅为本任务夹具复位，不是升级证明。
@@ -576,6 +580,7 @@
 
 - 安装错误解释补充（Windows / PowerShell 7）：首次对错题本以通用「错误/日志」宽匹配，及后续合并多文件片段输出超过预算被截断；均为只读。改为唯一主题、先收集命中后限量投影、每次短段读取并核对总字符数，只补读缺失范围；沿用 AGENTS.md 已提升的 80 行/12000 字符双重限制，不将退出 0 当作完整阅读证据。
 - 安装整包日志补充：首轮 Linux Junimo 整包失败输出夹杂大量 INFO，工具截断了中间失败原因，且 `--rm` 容器已清理；无法将截断摘要当成已定位证据。随后改为 `go test -json` 完整输出落任务专属系统临时日志，再投影 Action=fail/包终态与原始退出码；最终 1378 个用例/子用例通过、2 个既有条件跳过、零失败，vet/build 通过。已将长测试先落完整日志、再有界投影的规则提升到 AGENTS.md；本轮独立通过的前端与 Web 检查未因该日志问题重跑。
+- 2026-12-22 最近补充（Windows，pwsh 7，Go 全量回归）在 `go test -json` 尚未退出时将 `Get-Content -Tail` 的每条记录直接送入 `ConvertFrom-Json`，遇到写到一半的末行报 `Unterminated string`，诊断退出 1。运行中的标准输出按字节刷新，末行不保证完整。实时只读取有完整对象边界且通过 `Test-Json` 的行，终态等原 session 退出并保留退出码后再核对完整文件，不能据此重试测试或把监控异常当作测试失败。适用于仍在写入的 JSONL 日志。
 - 安装测试执行补充：只读组合误添不存在的前端 `installer.go`、猜测 `steam_auth_handlers.go`，均 fail-fast，后续统一从已确认根目录检索命中再读取。新持久化夹具用 `ListJobLogs(..., 2000)` 被存储层回退为 200 条，错误地认为缺少尾部诊断；改用已核对契约的 `ListLatestJobLogs(..., 1000)` 并断言 hasEarlier。完整 Install 允许已有授权卷清理，夹具应断言游戏数据卷保持，不能假定所有 volume 操作均为新增副作用。临时 Node ESM 脚本首次用 `C:/...` import 被解析成 URL scheme，改用 `file:///C:/...` 后成功；脚本与截图放系统临时目录。移动截图首次处于展开动画中，改为等待有限动画结束并复核实际视口；随后修复了真实的小屏错误详情裁切。Browser 插件未提供，使用工作区自带 Playwright/独立 Chrome 验证，未使用真实凭据。
 - 同轮编辑补充：测试补丁的旧行在执行时已变化，匹配失败后读取当前行及 diff，仅补剩余修改；共享工作区不得假定早先快照仍可匹配。按已确认清单恢复 CRLF 时，`WriteAllText` 对 `frontend/tsconfig.app.json` 报“使用用户映射区域打开的文件”并 fail-fast，构建未开始；根因为文件映射占用导致原位截断被拒绝。核对原文件完整后改为先比较是否需要修改、写同目录唯一临时文件、再次比较原文未变、用精确绝对路径原子替换；未停止其他任务进程。以后遇到该类文件映射锁使用内容校验后的原子替换，不重复原位截断，也不删除目录。
 
@@ -2182,6 +2187,7 @@
 - 最近复发/补充：2026-08-13 v0.4.15 候选导入再次对 62,721,024 B archive 执行 `docker cp ...:/tmp/...`，命令退出 0，但立即 `stat` 报不存在；加载未开始，宿主 archive 保留。该问题已有专门历史条目且 AGENTS 已要求镜像预加载优先唯一环回 TCP，后续本轮销毁已验收的无残留旧 DinD，重建带唯一 `127.0.0.1:<task-port>` 的 DinD，并由宿主 CLI 直接 `image load -i`，不再尝试容器 rootfs 中转。
 
   最近复发/补充（2026-11-04，Docker Desktop/DinD 文件传输）：docker cp 到 /tmp 退出 0，但 runtime exec 视图不可见，随后 tar 失败；根因是 DinD 运行挂载命名空间遮蔽 root 层的 /tmp 复制目标。改传入显式 /work volume，先核精确目标可见再解包；复用原归档，仅续已知空目标，未重建生产者。适用于隔离夹具传输，原生命令成功不能代替消费进程实际读取验证。
+  最近复发/补充（2026-12-22，pwsh 7.6.9 和 Docker Desktop）从任务 DinD 的 `/tmp` 导出已完成镜像 tar，宿主 `docker cp` 退出 1 并报不存在。内部 `stat` 与 `/proc/self/mounts` 确认同一文件位于运行时 tmpfs。保留原归档，改用 `docker exec <精确容器> cat <文件> > <全新路径>`，仅限 PowerShell 7.4 及以上原生字节重定向。宿主与生产端完整 SHA-256 相等后才交给另一个隔离 daemon。双向传输前都要核实文件所在挂载和消费端可见性。
 - 环境：PowerShell 7、Docker Desktop、任务专属 `docker:29-dind` privileged 外层容器。
 - 错误模式：把任务脚本复制到外层 DinD 的 `/tmp`，只在同一包装命令后续用 `test -f` 才发现目标不存在；`docker cp` 本身退出 0 且无报错。改用相同容器的 `/root/<task>.sh` 后文件可见。
 - 症状 / 退出码：两次 `/tmp` 目标都由后续 `sha256sum`/`test -f` 以文件不存在退出 1，E2E 尚未启动；复制到 `/root` 后立即核对字节数与 SHA-256 一致，脚本正常运行。
@@ -2790,6 +2796,7 @@
 - 正确做法：先运行 `go env CGO_ENABLED CC` 并验证 C 编译器；只有发布环境已明确配置该工具链时才启用 `-race`。当前任务继续执行普通并发专项、`go vet` 与完整包测试，不临时安装或猜测 C 工具链。
 - 预防检查：把 race detector 的环境探针作为独立前置步骤；前置条件不满足时记录为未运行门禁，不能把它误报成业务测试失败或已通过。
 - 适用范围：Windows 本地 Go 并发测试与发布门禁。
+- 最近复发/补充（2026-12-22，Windows pwsh 7 与一次性 Linux SDK 容器）在只配好纯 Go 的新容器中直接改为 `CGO_ENABLED=1 go test -race`，`runtime/cgo` 因找不到 gcc 退出 1。上一容器的编译器没有进入 Go 缓存卷。隔离回归需复用含编译器和 libc 开发包的完整环境准备步骤，并在本次容器内核对 `go env CGO_ENABLED CC`、编译器和链接探针，之后单独执行竞态用例。
 
 ## 2026-08-09：工具工作目录与命令内路径重复
 
@@ -4014,6 +4021,7 @@
 
 - 最近复发/补充：2026-08-27 `v0.6.0` 新 SHA 的首轮本地候选预演在 BuildKit 默认网络下载 `modernc.org/sqlite@v1.54.0` 与 `modernc.org/libc@v1.74.1` 时同时返回 `unexpected EOF`；frontend layer 已命中缓存，backend 尚未编译，最终候选 tag 和升级 E2E 资源均未创建。按本条既定边界先核对零产物，再用相同 Dockerfile、版本、commit、build date 与 tag 加 `--network=host` 做一次受校验缓存预热；同类失败若再次出现则停止发布排查代理/CA，不关闭 TLS、模块校验或 Alpine 签名。
 - 最近复发/补充：2026-08-13 runtime Docker integration 的隔离 SMAPI helper 在默认网络执行 `apk add --no-cache unzip` 时，main index 发生 SSL `unexpected eof`，apk 把该源标为 permission denied，随后报 `unzip (no such package)`；其它 integration 用例通过，目标 SMAPI helper 尚未构建。必须先用同一 builder/default network/精确 RUN 指令完成受校验 cache 预热，再重跑完整 `internal/docker` integration；不能把“package 不存在”误判成依赖声明错误或改为不校验来源。
+- 最近补充（2026-12-22，Docker Desktop 29，任务 DinD 29.8）本地 Web 升级演练将外层网络设为 `--internal`，回滚和升级通过后，修复夹具的 `RUN apk add --no-cache coreutils=9.5-r2 util-linux` 无法取得 Alpine 索引。构建层退出 2，整组退出 1。核对原测试已终止且按脚本删除工作目录，在独立可联网的同版 Alpine 上验证相同包和签名。重建测试环境时复用两份已校验的 tar，外层将 `ghcr.io` 显式绑定回环测试仓库，同时保留软件包下载网络。凡是冷构建修复或导入夹具，启动前核对所有 Dockerfile 的外部包需求，不能仅凭镜像已经预载推断可全程离线。
 - 最近复发/补充：2026-08-13 `5fc7e4c` 候选已显式使用 host 网络，但冷的 backend `go mod download` 仍对 `modernc.org/sqlite` 与 `modernc.org/libc` ZIP 同时报 `unexpected EOF`；frontend 与 extension 层成功，最终候选 tag 不存在。host 网络只能避开一类转发问题，不能保证外部传输不瞬断；重试前须先对精确 Go proxy 制品做独立可达性/完整响应探针，保留成功 BuildKit 层，并限制为有界重试，若同类失败再次出现则停止发布检查代理/CA。
 - 最近复发/补充：2026-08-08 构建 WAL/repair 本地候选时再次直接使用 BuildKit 默认网络，`go mod download` 对 `x/text`、`modernc/sqlite` 和 `modernc/libc` 同时报 `unexpected EOF`；前端层成功但最终 tag 未生成。先用精确 `docker image ls --filter reference=...` 确认没有误产物，再按本条既定做法改用 `docker build --network=host` 复用已成功 layer 并只重取失败依赖；不得原样重复默认网络构建。
 - 最近复发/补充：同日 host 网络构建的 Go 层恢复，但 Alpine index 又因 SSL EOF 缺包退出；随后可达性探针把 `apk update` 输出重定向到 `--rm` 容器内临时文件，只在成功分支 grep，失败时容器随即删除且没有诊断输出。网络探针必须直接保留 stderr/stdout，或先保存退出码、打印日志后再退出原值；不能把唯一故障证据留在即将删除的容器里。

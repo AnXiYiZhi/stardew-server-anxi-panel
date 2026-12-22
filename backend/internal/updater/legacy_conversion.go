@@ -30,17 +30,25 @@ func RunLegacyConversion(ctx context.Context, opts LegacyConversionOptions) erro
 	if opts.ScriptPath == "" {
 		opts.ScriptPath = "/app/migrate-fnos.sh"
 	}
+	lease, err := lockUpdateFile(opts.StateFile+".execution", true)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	store := NewApplyStateStore(opts.StateFile)
 	status, err := store.Read()
 	if err != nil {
 		return err
+	}
+	if !containerReferencePattern.MatchString(status.UpdateID) || opts.BackupDir != "/data/updater/backups/"+status.UpdateID || status.Phase != PhaseBackingUp {
+		return errors.New("conversion helper does not own this operation")
 	}
 	fail := func(phase, code, message, result string) error {
 		finished := now().UTC()
 		status.Phase, status.Progress, status.ErrorCode, status.Error, status.Result = phase, 100, code, message, result
 		status.UpdatedAt, status.FinishedAt = finished, &finished
 		status.Logs = append(status.Logs, LogEntry{At: finished, Level: "error", Message: message})
-		if writeErr := store.Write(status); writeErr != nil {
+		if writeErr := writeTerminalStatus(store, opts.BackupDir, status); writeErr != nil {
 			return writeErr
 		}
 		return errors.New(message)
@@ -57,7 +65,7 @@ func RunLegacyConversion(ctx context.Context, opts LegacyConversionOptions) erro
 	stateTo, toErr := NormalizeTargetVersion(status.ToVersion)
 	expectedBackupDir := "/data/updater/backups/" + status.UpdateID
 	if fromErr != nil || toErr != nil || stateFrom != from || stateTo != to || status.OriginalImage != opts.CurrentImage || status.OriginalDigest != opts.OriginalDigest || opts.BackupDir != expectedBackupDir || status.Phase != PhaseBackingUp {
-		return fail(PhaseFailedRolledBack, CodeComposeMetadataInvalid, "持久化升级状态与 helper 参数不一致", "当前容器未修改")
+		return errors.New("conversion helper target mismatch")
 	}
 	if !containerReferencePattern.MatchString(opts.CurrentContainer) || strings.TrimSpace(opts.CurrentImage) == "" || strings.ContainsAny(opts.CurrentImage, "\r\n") || !strings.HasPrefix(opts.OriginalDigest, "sha256:") || len(opts.OriginalDigest) != 71 {
 		return fail(PhaseFailedRolledBack, CodeComposeMetadataInvalid, "旧容器身份或镜像 digest 无效", "当前容器未修改")
@@ -71,6 +79,9 @@ func RunLegacyConversion(ctx context.Context, opts LegacyConversionOptions) erro
 		return err
 	}
 
+	if err := waitForMutationDrain(ctx, opts.StateFile); err != nil {
+		return fail(PhaseFailedRolledBack, "panel_writes_pending", "无法确认已受理的写入和任务全部结束，已取消停机", "当前容器未修改")
+	}
 	cmd := exec.CommandContext(ctx, "/bin/bash", opts.ScriptPath)
 	cmd.Env = append(os.Environ(), "PANEL_CONTAINER="+opts.CurrentContainer, "TARGET_VERSION="+to, "YES=1",
 		"EXPECTED_ORIGINAL_IMAGE="+opts.CurrentImage, "EXPECTED_ORIGINAL_DIGEST="+opts.OriginalDigest,
@@ -89,5 +100,5 @@ func RunLegacyConversion(ctx context.Context, opts LegacyConversionOptions) erro
 	status.Phase, status.Progress, status.Result = PhaseSucceeded, 100, "已转换为标准 Compose 部署并完成 Panel 健康、版本校验"
 	status.ErrorCode, status.Error, status.UpdatedAt, status.FinishedAt = "", "", finished, &finished
 	status.Logs = append(status.Logs, LogEntry{At: finished, Level: "info", Message: "标准部署转换与 Panel 更新成功；新 Panel 将继续全实例运行栈校验"})
-	return store.Write(status)
+	return writeTerminalStatus(store, opts.BackupDir, status)
 }

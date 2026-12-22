@@ -76,12 +76,19 @@ func main() {
 	}
 
 	dockerClient := paneldocker.NewClient(paneldocker.Options{Logger: logger})
-	jobManager := jobs.NewManager(store, logger)
 	driverRegistry := registry.New()
 	steamDownloads := sharedsteamcmd.NewManager(cfg.DataDir, cfg.ComposeProject)
 	hostname, _ := os.Hostname()
+	updateDocker := updater.NewDockerCLI()
+	panelUpdater := updater.NewService(updater.ServiceOptions{
+		Docker: updateDocker, DataDir: cfg.DataDir, ContainerRef: hostname, ContainerDataDir: cfg.DataDir,
+		HostInstallDir: cfg.HostInstallDir, HostComposeFile: cfg.HostComposeFile,
+		HostDataDir: cfg.HostDataDir, ComposeProject: cfg.ComposeProject, Logger: logger,
+		Database: store, DatabasePath: cfg.DBPath, CurrentVersion: cfg.Version,
+	})
+	jobManager := jobs.NewGuardedManager(store, logger, panelUpdater.BeginMutation)
 	var panelIdentity *updater.PanelTarget
-	if observed, err := updater.NewDockerCLI().InspectRunningPanel(ctx, hostname, cfg.Version); err == nil {
+	if observed, err := updateDocker.InspectRunningPanel(ctx, hostname, cfg.Version); err == nil {
 		panelIdentity = &observed
 	}
 	stardewDriver := stardew_junimo.NewWithOptions(dockerClient, logger, jobManager, store, stardew_junimo.DriverOptions{
@@ -152,14 +159,7 @@ func main() {
 			logger.Error("failed to recover SMAPI update", "instance", instance.ID, "error", err)
 		}
 	}
-	backupInstances := make([]registry.Instance, 0, len(instances))
-	for _, instance := range instances {
-		if instance.DriverID != stardewDriver.ID() {
-			continue
-		}
-		backupInstances = append(backupInstances, registry.Instance{ID: instance.ID, DriverID: instance.DriverID, Name: instance.Name, DataDir: instance.DataDir, State: instance.State, StateMessage: instance.StateMessage.String, DriverPhase: instance.DriverPhase, DriverPayload: instance.DriverPayload, CreatedAt: instance.CreatedAt, UpdatedAt: instance.UpdatedAt})
-	}
-	go stardewDriver.RunBackupMaintenanceScheduler(signalCtx, backupInstances)
+	go stardewDriver.RunBackupMaintenanceScheduler(signalCtx, store.ListInstances)
 
 	restartScheduler := web.NewRestartScheduler(web.RestartSchedulerDeps{
 		Store:    store,
@@ -179,12 +179,6 @@ func main() {
 		Logger:         logger,
 	})
 	go updateChecker.Run(signalCtx)
-	panelUpdater := updater.NewService(updater.ServiceOptions{
-		Docker: updater.NewDockerCLI(), DataDir: cfg.DataDir, ContainerRef: hostname, ContainerDataDir: cfg.DataDir,
-		HostInstallDir: cfg.HostInstallDir, HostComposeFile: cfg.HostComposeFile,
-		HostDataDir: cfg.HostDataDir, ComposeProject: cfg.ComposeProject, Logger: logger,
-		Database: store, DatabasePath: cfg.DBPath, CurrentVersion: cfg.Version,
-	})
 	go startRequiredRuntimeUpdatesAfterPanelUpgrade(signalCtx, logger, stardewDriver, store, panelUpdater.ApplyStatus, cfg.Version, time.Second, func() error { return updater.RecordBridgeReady(cfg.DataDir, cfg.Version, false) })
 	go panelUpdater.ReconcileCompletedImageCleanup(signalCtx, cfg.Version)
 	if updater.BridgeReady(cfg.DataDir, cfg.Version) == nil {
@@ -237,9 +231,15 @@ func main() {
 
 	<-signalCtx.Done()
 
+	probesDrained := updateDocker.DrainComposeProbes()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logger.Error("server shutdown failed", "error", err)
+	}
+	select {
+	case <-probesDrained:
+	case <-shutdownCtx.Done():
+		logger.Warn("timed out waiting for read-only Compose probes")
 	}
 }

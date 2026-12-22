@@ -1483,6 +1483,77 @@ func startNewGameFailureDeferJob(
 	return job
 }
 
+func TestDoRestoreAndRestart_PreflightKeepsRunningServer(t *testing.T) {
+	for _, scenario := range []string{"missing", "invalid", "conflict", "changed while stopping"} {
+		t.Run(scenario, func(t *testing.T) {
+			dataDir := t.TempDir()
+			createTestSaveForBackup(t, dataDir, "TestSave")
+			backup, err := BackupManual(dataDir, "TestSave")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeTestSaveGameDay(t, dataDir, "TestSave", 1, "spring", 2)
+			if scenario == "missing" {
+				if err := os.Remove(backup); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "invalid" {
+				if err := os.WriteFile(backup, []byte("invalid"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx := context.Background()
+			store := newLifecycleTestStore(t)
+			if _, err := store.EnsureDefaultInstance(ctx, storage.EnsureDefaultInstanceParams{DataDir: dataDir}); err != nil {
+				t.Fatal(err)
+			}
+			instance, err := store.UpdateInstanceState(ctx, storage.UpdateInstanceStateParams{ID: storage.DefaultInstanceID, State: storage.InstanceStateRunning, DriverPhase: "running"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stopped atomic.Int32
+			fake := &fakeConsoleDocker{composeDownFunc: func(context.Context, string) (paneldocker.CommandResult, error) {
+				stopped.Add(1)
+				return paneldocker.CommandResult{ExitCode: 0}, os.Remove(backup)
+			}}
+			manager := jobs.NewManager(store, slog.Default())
+			driver := New(fake, slog.Default(), manager, store)
+			job, err := driver.RestoreBackupWithRestart(ctx, makeRegistryInstanceForTest(instance), filepath.Base(backup), scenario != "conflict", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			waitForDriverTestJobStatus(t, store, job.ID, storage.JobStatusFailed)
+			after, err := store.GetInstance(ctx, instance.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario != "changed while stopping" {
+				if stopped.Load() != 0 || after.State != storage.InstanceStateRunning {
+					t.Fatal("stopped server before successful preflight")
+				}
+			} else {
+				logs, err := store.ListJobLogs(ctx, job.ID, 0, 100)
+				if err != nil {
+					t.Fatal(err)
+				}
+				restarted := false
+				for _, row := range logs {
+					if strings.Contains(row.Message, "正在启动 Stardew") {
+						restarted = true
+					}
+				}
+				if stopped.Load() != 1 || !restarted {
+					t.Fatalf("did not attempt to restore server after losing selected ZIP: stops=%d", stopped.Load())
+				}
+			}
+			if readSaveInfo(filepath.Join(savesDir(dataDir), "Saves", "TestSave")).GameDay != 2 {
+				t.Fatal("overwrote original")
+			}
+		})
+	}
+}
+
 // TestDoRestoreAndRestart_StoppedSkipsStopAndStart verifies that when the
 // instance is already stopped, doRestoreAndRestart restores the backup
 // directly without touching docker compose at all (no unnecessary stop/start
@@ -1490,6 +1561,10 @@ func startNewGameFailureDeferJob(
 func TestDoRestoreAndRestart_StoppedSkipsStopAndStart(t *testing.T) {
 	dataDir := t.TempDir()
 	createTestSaveForBackup(t, dataDir, "TestSave")
+	createTestSaveForBackup(t, dataDir, "First")
+	if err := SetActiveSave(dataDir, "First"); err != nil {
+		t.Fatal(err)
+	}
 	backupPath, err := BackupManual(dataDir, "TestSave")
 	if err != nil {
 		t.Fatalf("BackupManual: %v", err)
@@ -1542,6 +1617,9 @@ func TestDoRestoreAndRestart_StoppedSkipsStopAndStart(t *testing.T) {
 	updated, err := store.GetInstance(context.Background(), storage.DefaultInstanceID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if GetActiveSaveName(dataDir) != "First" || !strings.Contains(updated.StateMessage.String, "已恢复存档 TestSave，当前活动存档为 First") {
+		t.Fatalf("incorrect active save: %v", updated.StateMessage)
 	}
 	if updated.DriverPhase != "restored" {
 		t.Fatalf("DriverPhase = %q, want restored", updated.DriverPhase)

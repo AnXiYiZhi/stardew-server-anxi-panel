@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict'
+import { appendOlderJobs, reconcileInstanceJobs } from '../src/core/job-list.ts'
 import { jobErrorSummary, jobEventLabel, jobStatusLabel, localizedJobName, shortEventTime } from '../src/core/job-presentation.ts'
 import { formatStardewLocation } from '../src/games/stardew/location-format.ts'
 import { routeToPath } from '../src/games/stardew/stardew-routes.ts'
+
+const active = { id: 'install', targetType: 'instance', targetId: 'a', status: 'running' }
+const foreign = { ...active, id: 'other', targetId: 'b' }
+const complete = { ...active, status: 'succeeded' }
+const current = { ...active, id: 'new' }
+const checked = []
+const jobs = await reconcileInstanceJobs('a', [active, foreign], [foreign, current], async id => {
+  checked.push(id)
+  return complete
+})
+assert.deepEqual(checked, ['install'])
+assert.deepEqual(jobs, [current, complete])
+assert.deepEqual(await reconcileInstanceJobs('a', [active], [], async () => { throw Error('offline') }), [active])
+assert.deepEqual(await reconcileInstanceJobs('a', [active], [], async () => null), [])
+assert.deepEqual(await reconcileInstanceJobs('a', [active], [], async () => foreign), [])
+assert.deepEqual(appendOlderJobs([current], [current, complete]), [current, complete])
+assert.deepEqual(await reconcileInstanceJobs('a', [], [foreign], async id => {
+  assert.equal(id, active.id)
+  return active
+}, new Set([active.id])), [active])
 
 assert.equal(localizedJobName({ type: 'stardew_lifecycle', operation: 'start' }), '启动服务器')
 assert.equal(localizedJobName({ type: 'stardew_lifecycle', operation: 'stop' }), '停止服务器')

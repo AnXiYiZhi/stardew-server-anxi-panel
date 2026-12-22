@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -22,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/games/registry"
+	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/storage"
 	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
@@ -30,6 +32,17 @@ const (
 	maxUncompressedBytes = 512 * 1024 * 1024 // 512 MB uncompressed total
 	maxSingleFileBytes   = 64 * 1024 * 1024  // 64 MB per file
 	maxSaveNameBytes     = 180               // leaves room for backup prefixes and timestamps
+	// Only Panel-owned archives in the local backup directory use these
+	// larger bounds. Uploaded ZIPs and import staging keep their own limits.
+	maxBackupFileBytes  = 256 * 1024 * 1024
+	maxBackupTotalBytes = 1024 * 1024 * 1024
+)
+
+type saveArchiveLimits struct{ file, total uint64 }
+
+var (
+	uploadArchiveLimits = saveArchiveLimits{maxSingleFileBytes, maxUncompressedBytes}
+	backupArchiveLimits = saveArchiveLimits{maxBackupFileBytes, maxBackupTotalBytes}
 )
 
 const legacySaveNameWarning = "存档目录名使用了旧式或无效编码；当前仅允许备份、导出和删除，请重新上传 UTF-8 ZIP 后再选择启动"
@@ -675,10 +688,13 @@ func validateSaveZipLayout(files []*zip.File, saveName string) error {
 	hasMain, hasInfo := false, false
 	for _, file := range files {
 		name := strings.TrimSuffix(filepath.ToSlash(file.Name), "/")
-		if name == mainPath && !file.FileInfo().IsDir() {
+		if !file.Mode().IsRegular() || file.UncompressedSize64 == 0 {
+			continue
+		}
+		if name == mainPath {
 			hasMain = true
 		}
-		if name == infoPath && !file.FileInfo().IsDir() {
+		if name == infoPath {
 			hasInfo = true
 		}
 	}
@@ -715,10 +731,17 @@ func detectSaveFolderName(zr *zip.ReadCloser) (string, error) {
 // single-file size limit, and total uncompressed size limit.
 // Call this before extractZipSecure to reject malicious archives early.
 func validateZipEntries(files []*zip.File) error {
+	return uploadArchiveLimits.validate(files)
+}
+
+func (limits saveArchiveLimits) validate(files []*zip.File) error {
 	var totalUncompressed uint64
 	for _, f := range files {
 		if f.FileInfo().Mode()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("ZIP 包含符号链接，拒绝处理")
+		}
+		if !f.Mode().IsRegular() && !f.FileInfo().IsDir() {
+			return fmt.Errorf("ZIP 中含有非常规文件 %q", f.Name)
 		}
 		name := filepath.ToSlash(f.Name)
 		if filepath.IsAbs(name) || strings.HasPrefix(name, "/") {
@@ -736,20 +759,31 @@ func validateZipEntries(files []*zip.File) error {
 				return fmt.Errorf("ZIP 路径 %q 包含空路径段", f.Name)
 			}
 		}
-		totalUncompressed += f.UncompressedSize64
-		if f.UncompressedSize64 > maxSingleFileBytes {
-			return fmt.Errorf("ZIP 内单个文件超过 %d MB", maxSingleFileBytes/1024/1024)
-		}
-		if totalUncompressed > maxUncompressedBytes {
-			return fmt.Errorf("ZIP 解压总大小超过 %d MB", maxUncompressedBytes/1024/1024)
+		if err := limits.add(&totalUncompressed, f.UncompressedSize64); err != nil {
+			return err
 		}
 	}
+	return nil
+}
+
+func (limits saveArchiveLimits) add(total *uint64, size uint64) error {
+	if size > limits.file {
+		return fmt.Errorf("ZIP 内单个文件超过 %d MiB", limits.file/1024/1024)
+	}
+	if *total > limits.total || size > limits.total-*total {
+		return fmt.Errorf("ZIP 解压总大小超过 %d MiB", limits.total/1024/1024)
+	}
+	*total += size
 	return nil
 }
 
 // extractZipSecure extracts zr into destDir, verifying no path escapes during extraction.
 // Caller must have already validated entries with validateZipEntries.
 func extractZipSecure(zr *zip.ReadCloser, destDir string) error {
+	return uploadArchiveLimits.extract(zr, destDir)
+}
+
+func (limits saveArchiveLimits) extract(zr *zip.ReadCloser, destDir string) error {
 	for _, f := range zr.File {
 		if f.FileInfo().Mode()&fs.ModeSymlink != 0 {
 			continue // already rejected by validateZipEntries, skip defensively
@@ -767,14 +801,14 @@ func extractZipSecure(zr *zip.ReadCloser, destDir string) error {
 		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
 			return fmt.Errorf("创建父目录 %s: %w", filepath.Dir(outPath), err)
 		}
-		if err := extractFile(f, outPath); err != nil {
+		if err := limits.extractFile(f, outPath); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func extractFile(f *zip.File, outPath string) error {
+func (limits saveArchiveLimits) extractFile(f *zip.File, outPath string) error {
 	rc, err := f.Open()
 	if err != nil {
 		return fmt.Errorf("open zip entry %s: %w", f.Name, err)
@@ -785,16 +819,16 @@ func extractFile(f *zip.File, outPath string) error {
 	if err != nil {
 		return fmt.Errorf("create %s: %w", outPath, err)
 	}
-	defer func() { _ = dst.Close() }()
-
-	lr := &io.LimitedReader{R: rc, N: maxSingleFileBytes + 1}
-	if _, err := io.Copy(dst, lr); err != nil {
-		return fmt.Errorf("write %s: %w", outPath, err)
+	lr := &io.LimitedReader{R: rc, N: int64(limits.file) + 1}
+	_, writeErr := io.Copy(dst, lr)
+	closeErr := dst.Close()
+	if writeErr != nil {
+		return fmt.Errorf("write %s: %w", outPath, writeErr)
 	}
 	if lr.N <= 0 {
 		return fmt.Errorf("文件 %s 解压后超过大小限制", f.Name)
 	}
-	return nil
+	return closeErr
 }
 
 // findSaveDir looks for the save directory under tempDir/saveName or tempDir.
@@ -1907,16 +1941,11 @@ func WriteBackupPolicy(dataDir string, policy BackupPolicy) (BackupPolicy, error
 // The backup filename includes the save name and a timestamp.
 // Returns the backup file path on success.
 func BackupSave(dataDir, saveName string) (string, error) {
-	timestamp := time.Now().UTC().Format("20060102-150405")
-	return writeSaveZip(dataDir, saveName, fmt.Sprintf("%s_%s.zip", saveName, timestamp))
+	return BackupManual(dataDir, saveName)
 }
 
-// writeSaveZip zips the current on-disk contents of saveName into
-// backupsDir(dataDir)/backupName. Callers that need a guaranteed-unique
-// intermediate filename (e.g. backupSaveAs, to avoid colliding with another
-// backup file that may be open elsewhere) should pass one in rather than
-// relying on second-precision timestamps.
-func writeSaveZip(dataDir, saveName, backupName string) (string, error) {
+// Build a private archive on the same filesystem before publication.
+func writeSaveZip(dataDir, saveName string) (string, error) {
 	if err := validateSaveName(saveName); err != nil {
 		return "", err
 	}
@@ -1926,7 +1955,7 @@ func writeSaveZip(dataDir, saveName, backupName string) (string, error) {
 		return "", fmt.Errorf("存档路径不合法: %q", saveName)
 	}
 	rawSaveName := filepath.Base(saveDir)
-	info, err := os.Stat(saveDir)
+	info, err := os.Lstat(saveDir)
 	if os.IsNotExist(err) {
 		return "", fmt.Errorf("存档 %q 不存在，无法备份", saveName)
 	}
@@ -1942,19 +1971,20 @@ func writeSaveZip(dataDir, saveName, backupName string) (string, error) {
 		return "", fmt.Errorf("创建备份目录失败: %w", err)
 	}
 
-	backupPath := filepath.Join(backupDir, backupName)
-
-	zf, err := os.Create(backupPath)
+	zf, err := os.CreateTemp(backupDir, ".backup-*.tmp")
 	if err != nil {
 		return "", fmt.Errorf("创建备份文件失败: %w", err)
 	}
+	backupPath := zf.Name()
+	complete := false
 	defer func() {
-		if err != nil {
+		if !complete {
 			_ = zf.Close()
 			_ = os.Remove(backupPath)
 		}
 	}()
 
+	var total uint64
 	w := zip.NewWriter(zf)
 	err = filepath.WalkDir(saveDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -1966,14 +1996,6 @@ func writeSaveZip(dataDir, saveName, backupName string) (string, error) {
 		}
 		relPath = archiveSaveRelativePath(filepath.ToSlash(relPath), rawSaveName, saveName)
 
-		name := d.Name()
-		if strings.HasPrefix(name, ".") || strings.HasSuffix(name, "~") {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
 		if d.IsDir() {
 			_, err := w.Create(relPath + "/")
 			return err
@@ -1981,6 +2003,12 @@ func writeSaveZip(dataDir, saveName, backupName string) (string, error) {
 
 		fi, err := d.Info()
 		if err != nil {
+			return err
+		}
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("无法备份非常规文件 %q", relPath)
+		}
+		if err := backupArchiveLimits.add(&total, uint64(fi.Size())); err != nil {
 			return err
 		}
 		header, err := zip.FileInfoHeader(fi)
@@ -1999,22 +2027,26 @@ func writeSaveZip(dataDir, saveName, backupName string) (string, error) {
 			return err
 		}
 		defer func() { _ = file.Close() }()
-		_, err = io.Copy(writer, file)
+		n, err := io.Copy(writer, io.LimitReader(file, fi.Size()+1))
+		if err == nil && n != fi.Size() {
+			return fmt.Errorf("备份时文件 %q 大小发生变化，请重试", relPath)
+		}
 		return err
 	})
 
-	if err := w.Close(); err != nil {
-		_ = zf.Close()
-		_ = os.Remove(backupPath)
-		return "", fmt.Errorf("关闭备份 ZIP 失败: %w", err)
-	}
-	if err := zf.Close(); err != nil {
-		_ = os.Remove(backupPath)
-		return "", fmt.Errorf("关闭备份文件失败: %w", err)
+	if closeErr := w.Close(); err == nil {
+		err = closeErr
 	}
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("创建备份 ZIP 失败: %w", err)
 	}
+	if err := zf.Sync(); err != nil {
+		return "", fmt.Errorf("同步备份文件失败: %w", err)
+	}
+	if err := zf.Close(); err != nil {
+		return "", fmt.Errorf("关闭备份文件失败: %w", err)
+	}
+	complete = true
 	return backupPath, nil
 }
 
@@ -2084,7 +2116,10 @@ func BackupPreImport(dataDir, saveName, operationID string) (string, string, err
 }
 
 func backupSaveAsUnique(dataDir, saveName, kindPrefix string) (string, error) {
-	timestamp := time.Now().UTC().Format("20060102-150405")
+	return backupSaveAsUniqueAt(dataDir, saveName, kindPrefix, time.Now())
+}
+func backupSaveAsUniqueAt(dataDir, saveName, kindPrefix string, at time.Time) (string, error) {
+	timestamp := at.UTC().Format("20060102-150405.000000000")
 	return backupSaveAs(dataDir, saveName, fmt.Sprintf("%s_%s_%s.zip", kindPrefix, saveName, timestamp))
 }
 
@@ -2152,24 +2187,52 @@ func backupSaveAs(dataDir, saveName, backupName string) (string, error) {
 	if err := validateBackupName(backupName); err != nil {
 		return "", err
 	}
-	// Use a name that can never collide with any real backup file (including
-	// one that might currently be open elsewhere, e.g. the source ZIP being
-	// restored from), instead of BackupSave's second-precision timestamp.
-	tempName := fmt.Sprintf(".tmp-%d-%s", time.Now().UnixNano(), backupName)
-	tempPath, err := writeSaveZip(dataDir, saveName, tempName)
+	tempPath, err := writeSaveZip(dataDir, saveName)
 	if err != nil {
 		return "", err
 	}
+	defer os.Remove(tempPath)
+	// A protection point must pass the very same extraction, CRC, layout
+	// and XML checks as a real restore before it can authorize data loss.
+	auto := strings.HasPrefix(backupName, "auto_")
+	if auto || strings.HasPrefix(backupName, "predelete_") || strings.HasPrefix(backupName, "prerestore_") {
+		staged, err := stageRestore(dataDir, tempPath)
+		if err != nil {
+			return "", fmt.Errorf("备份无法恢复: %w", err)
+		}
+		defer staged.close()
+		if staged.name != saveName {
+			return "", fmt.Errorf("备份存档名不一致")
+		}
+		if auto {
+			info := readSaveInfo(staged.extracted)
+			ordinal := gameDayOrdinal(info.GameYear, info.GameSeason, info.GameDay)
+			if info.GameYear <= 0 || info.GameDay <= 0 || backupName != fmt.Sprintf("auto_%s_%06d.zip", saveName, ordinal) {
+				return "", fmt.Errorf("备份时游戏日期发生变化，稍后重试")
+			}
+		}
+	}
 	targetPath := filepath.Join(backupsDir(dataDir), backupName)
-	if err := os.Remove(targetPath); err != nil && !os.IsNotExist(err) {
-		_ = os.Remove(tempPath)
-		return "", err
+	if auto {
+		if err := os.Rename(tempPath, targetPath); err != nil {
+			return "", err
+		}
+		return targetPath, nil
 	}
-	if err := os.Rename(tempPath, targetPath); err != nil {
-		_ = os.Remove(tempPath)
-		return "", err
+	// Keep every manual/protective restore point, even on coarse clocks.
+	// Only auto game-day backups intentionally replace an existing file.
+	for i := 0; i < 100; i++ {
+		dest := targetPath
+		if i > 0 {
+			dest = fmt.Sprintf("%s-%d.zip", strings.TrimSuffix(targetPath, ".zip"), i)
+		}
+		if err := renameImportNoReplace(tempPath, dest); err == nil {
+			return dest, nil
+		} else if !errors.Is(err, os.ErrExist) {
+			return "", err
+		}
 	}
-	return targetPath, nil
+	return "", fmt.Errorf("无法创建唯一备份，已保留全部现有备份")
 }
 
 // RunBackupMaintenance consumes pending save-events (written by the SMAPI
@@ -2187,29 +2250,71 @@ func RunBackupMaintenance(dataDir string) (BackupMaintenanceResult, error) {
 		return BackupMaintenanceResult{}, err
 	}
 	result := BackupMaintenanceResult{}
-	eventPaths, err := filepath.Glob(filepath.Join(saveEventsDir(dataDir), "*.json"))
+	dir := saveEventsDir(dataDir)
+	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return result, nil
+	}
 	if err != nil {
 		return result, fmt.Errorf("list save events: %w", err)
 	}
-	for _, path := range eventPaths {
-		event, err := readSaveEvent(path)
-		if err != nil {
-			_ = os.Remove(path)
+	var failures []error
+	// Saved events contain a name and time only. Never present several
+	// copies of today's bytes as distinct historical restore points.
+	completed := make(map[string]bool)
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
-		if policy.GameSaveBackups {
-			created, err := runAutoGameDayBackupForSave(dataDir, event.SaveName, policy.RetainGameDays)
-			if err != nil {
-				return result, err
-			}
-			if created != "" {
-				result.CreatedBackupNames = append(result.CreatedBackupNames, created)
+		path := filepath.Join(dir, entry.Name())
+		event, err := readSaveEvent(path)
+		if err == nil && policy.GameSaveBackups && !completed[event.SaveName] {
+			var created string
+			created, err = runAutoGameDayBackupForSave(dataDir, event.SaveName, policy.RetainGameDays)
+			if err == nil {
+				completed[event.SaveName] = true
+				if created != "" {
+					result.CreatedBackupNames = append(result.CreatedBackupNames, created)
+				}
 			}
 		}
-		_ = os.Remove(path)
+		if err != nil {
+			failures = append(failures, deferSaveEvent(path, err))
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			failures = append(failures, fmt.Errorf("移除已处理的备份事件失败: %w", err))
+			continue
+		}
 		result.ConsumedEvents++
 	}
-	return result, nil
+	return result, errors.Join(failures...)
+}
+
+// Persist a bounded retry count in the filename without changing the Control
+// Mod payload. Quarantine unreadable events for inspection after three polls.
+func deferSaveEvent(path string, cause error) error {
+	base := strings.TrimSuffix(path, ".json")
+	var next string
+	switch {
+	case strings.HasSuffix(base, ".retry-2"):
+		failed := filepath.Join(filepath.Dir(path), "failed")
+		if err := os.MkdirAll(failed, 0700); err != nil {
+			return errors.Join(cause, err)
+		}
+		next = filepath.Join(failed, filepath.Base(path))
+	case strings.HasSuffix(base, ".retry-1"):
+		next = strings.TrimSuffix(base, ".retry-1") + ".retry-2.json"
+	default:
+		next = base + ".retry-1.json"
+	}
+	if err := renameImportNoReplace(path, next); err != nil {
+		return errors.Join(cause, fmt.Errorf("保留备份事件失败: %w", err))
+	}
+	if filepath.Dir(next) != filepath.Dir(path) {
+		return fmt.Errorf("备份事件连续三次处理失败，已隔离至 save-events/failed/%s: %w", filepath.Base(next), cause)
+	}
+	return fmt.Errorf("备份事件将在下次轮询时重试: %w", cause)
 }
 
 // RunBackupMaintenanceScheduler consumes GameLoop.Saved events independently
@@ -2218,14 +2323,21 @@ func RunBackupMaintenance(dataDir string) (BackupMaintenanceResult, error) {
 // backups page lets several game days accumulate and makes every event observe
 // the same newest on-disk day. Polling the tiny event directory keeps each
 // day's ZIP point close to the authoritative Saved boundary.
-func (d *Driver) RunBackupMaintenanceScheduler(ctx context.Context, instances []registry.Instance) {
+func (d *Driver) RunBackupMaintenanceScheduler(ctx context.Context, list func(context.Context) ([]storage.Instance, error)) {
 	interval := d.backupMaintenanceInterval
 	if interval <= 0 {
 		interval = 2 * time.Second
 	}
 	runOnce := func() {
+		instances, err := list(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				d.logger.Warn("refresh backup instances failed", "error", err)
+			}
+			return
+		}
 		for _, instance := range instances {
-			if instance.DriverID != "" && instance.DriverID != DriverID {
+			if instance.DriverID != DriverID || instance.DataDir == "" {
 				continue
 			}
 			d.runtimeUpdateMu.Lock()
@@ -2274,8 +2386,11 @@ func readSaveEvent(path string) (saveEventFile, error) {
 	if err := json.Unmarshal(data, &event); err != nil {
 		return saveEventFile{}, err
 	}
-	if event.SaveName == "" {
-		return saveEventFile{}, fmt.Errorf("missing save name")
+	if err := validateSaveName(event.SaveName); err != nil {
+		return saveEventFile{}, err
+	}
+	if event.Type != "" && event.Type != "saved" {
+		return saveEventFile{}, fmt.Errorf("unknown save event type")
 	}
 	return event, nil
 }
@@ -2337,7 +2452,7 @@ func ListBackups(dataDir string) ([]BackupInfo, error) {
 
 	backups := make([]BackupInfo, 0)
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".zip") {
+		if e.IsDir() || strings.HasPrefix(e.Name(), ".") || !strings.HasSuffix(e.Name(), ".zip") {
 			continue
 		}
 		fi, err := e.Info()
@@ -2366,7 +2481,7 @@ func enrichBackupInfo(backupPath string, backup *BackupInfo) {
 	}
 	defer func() { _ = zr.Close() }()
 
-	if err := validateZipEntries(zr.File); err != nil {
+	if err := backupArchiveLimits.validate(zr.File); err != nil {
 		backup.ParseError = err.Error()
 		return
 	}
@@ -2423,6 +2538,10 @@ func readZipEntry(files []*zip.File, name string) ([]byte, uint64, bool) {
 	for _, f := range files {
 		if filepath.ToSlash(f.Name) != name {
 			continue
+		}
+		// Listing metadata must not buffer an entire large local main file.
+		if f.UncompressedSize64 > maxSingleFileBytes {
+			return nil, f.UncompressedSize64, false
 		}
 		rc, err := f.Open()
 		if err != nil {
@@ -2499,105 +2618,6 @@ func DeleteBackup(dataDir, backupName string) error {
 	return nil
 }
 
-// RestoreBackup restores a backup ZIP to a save directory.
-// If a save with the same name already exists and overwrite is false, returns ErrConflict.
-// When overwriting, the old save is backed up first, then the backup is extracted
-// to a temporary directory and atomically moved into place. This prevents data loss
-// if extraction fails midway.
-func RestoreBackup(dataDir, backupName string, overwrite bool) (string, error) {
-	if err := validateBackupName(backupName); err != nil {
-		return "", err
-	}
-
-	backupPath := filepath.Join(backupsDir(dataDir), backupName)
-	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
-		return "", fmt.Errorf("备份文件 %q 不存在", backupName)
-	}
-
-	// Open the ZIP to detect the save name.
-	zr, err := zip.OpenReader(backupPath)
-	if err != nil {
-		return "", fmt.Errorf("打开备份 ZIP 失败: %w", err)
-	}
-
-	// Full security validation before any extraction.
-	if err := validateZipEntries(zr.File); err != nil {
-		_ = zr.Close()
-		return "", err
-	}
-
-	saveName, err := detectSaveFolderName(zr)
-	if err != nil {
-		_ = zr.Close()
-		return "", fmt.Errorf("无法从备份中识别存档名: %w", err)
-	}
-	if err := validateSaveName(saveName); err != nil {
-		_ = zr.Close()
-		return "", fmt.Errorf("备份中的存档名不合法: %w", err)
-	}
-
-	savesRoot := filepath.Join(savesDir(dataDir), "Saves")
-	targetDir := filepath.Join(savesRoot, saveName)
-
-	// Check for existing save.
-	if _, err := os.Stat(targetDir); err == nil {
-		if !overwrite {
-			_ = zr.Close()
-			return saveName, fmt.Errorf("存档 %q 已存在，请使用覆盖选项或先删除已有存档", saveName)
-		}
-		// Backup existing save before overwriting. This protection backup is
-		// required to succeed — restore aborts otherwise — and is excluded
-		// from the auto game-day retention quota and its cleanup.
-		if _, backupErr := BackupPreRestore(dataDir, saveName); backupErr != nil {
-			_ = zr.Close()
-			return "", fmt.Errorf("覆盖前备份已有存档失败，已中止恢复以保护数据: %w", backupErr)
-		}
-	}
-
-	// Close and re-open the ZIP before extraction to ensure a clean read state.
-	// This avoids issues on some platforms where iterating zr.File headers
-	// can affect the underlying reader state.
-	_ = zr.Close()
-	zr, err = zip.OpenReader(backupPath)
-	if err != nil {
-		return "", fmt.Errorf("重新打开备份 ZIP 失败: %w", err)
-	}
-	defer func() { _ = zr.Close() }()
-
-	// Extract to a temporary directory first — atomic approach. tempDir is
-	// always removed afterwards: on success its only child has already been
-	// renamed out to targetDir below (leaving it empty), and on any failure
-	// it may still hold partial extraction output that must not leak into
-	// the Saves/ directory and be mistaken for a real save.
-	tempDir, err := os.MkdirTemp(savesRoot, ".restore-tmp-*")
-	if err != nil {
-		return "", fmt.Errorf("创建临时目录失败: %w", err)
-	}
-	defer func() { _ = os.RemoveAll(tempDir) }()
-
-	if err := extractZipSecure(zr, tempDir); err != nil {
-		return "", fmt.Errorf("解压备份失败: %w", err)
-	}
-
-	// Verify the extracted save is valid (contains SaveGameInfo).
-	extractedSave := filepath.Join(tempDir, saveName)
-	if _, err := os.Stat(filepath.Join(extractedSave, "SaveGameInfo")); err != nil {
-		return "", fmt.Errorf("恢复的存档缺少 SaveGameInfo，可能不是有效的 Stardew 存档")
-	}
-
-	// Atomic replace: remove old, move new into place.
-	if _, err := os.Stat(targetDir); err == nil {
-		if err := os.RemoveAll(targetDir); err != nil {
-			return "", fmt.Errorf("删除已有存档失败: %w", err)
-		}
-	}
-	if err := os.Rename(extractedSave, targetDir); err != nil {
-		return "", fmt.Errorf("移动恢复存档到目标位置失败: %w", err)
-	}
-
-	return saveName, nil
-}
-
 // parseBackupSaveName extracts the save name from a backup filename like
 // "SaveName_20260627-150405.zip" → "SaveName".
 func parseBackupSaveName(filename string) string {
@@ -2618,7 +2638,7 @@ func parseBackupSaveName(filename string) string {
 		}
 		return rest
 	}
-	for _, prefix := range []string{"daily_", "manual_", "auto_", "predelete_", "prefarmhanddelete_", "prerestore_"} {
+	for _, prefix := range []string{"daily_", "manual_", "auto_", "predelete_", "prefarmhanddelete_", "prerestore_", "preruntimeupdate_"} {
 		if strings.HasPrefix(name, prefix) {
 			rest := strings.TrimPrefix(name, prefix)
 			if idx := strings.LastIndex(rest, "_"); idx > 0 {

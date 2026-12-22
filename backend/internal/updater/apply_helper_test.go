@@ -13,6 +13,8 @@ import (
 type applyScenarioExecutor struct {
 	pullFail, composeFail, unhealthy, versionMismatch, rollbackFail bool
 	currentNew                                                      bool
+	wrongContainer, wrongRollback, movedTag                         bool
+	newImageReads                                                   int
 	calls                                                           [][]string
 	oldImage, newImage                                              string
 	imageList, containerImages                                      string
@@ -32,7 +34,11 @@ func (e *applyScenarioExecutor) Run(_ context.Context, args ...string) error {
 		return nil
 	}
 	if containsArg(args, "up") {
-		if containsArg(args, "always") {
+		env, err := os.ReadFile(argAfter(args, "--env-file"))
+		if err != nil {
+			return err
+		}
+		if strings.Contains(string(env), "PANEL_IMAGE="+e.newImage) {
 			e.currentNew = true
 			if e.composeFail {
 				return errors.New("compose failed")
@@ -51,6 +57,19 @@ func (e *applyScenarioExecutor) Output(_ context.Context, args ...string) (strin
 	e.calls = append(e.calls, append([]string(nil), args...))
 	joined := strings.Join(args, " ")
 	switch {
+	case len(args) > 2 && args[0] == "inspect" && args[2] == "{{.Image}}":
+		if e.currentNew {
+			if e.wrongContainer {
+				return "sha256:" + strings.Repeat("b", 64), nil
+			}
+			return "sha256:" + strings.Repeat("a", 64), nil
+		}
+		if e.wrongRollback {
+			return "sha256:" + strings.Repeat("c", 64), nil
+		}
+		return e.oldImage + "@sha256:old", nil
+	case len(args) > 2 && args[0] == "inspect" && args[2] == "{{.State.Status}}":
+		return "exited", nil
 	case strings.Contains(joined, "image ls --no-trunc"):
 		return e.imageList, nil
 	case strings.Contains(joined, "container ls --all"):
@@ -60,7 +79,11 @@ func (e *applyScenarioExecutor) Output(_ context.Context, args ...string) (strin
 			return id, nil
 		}
 		if strings.Contains(joined, e.newImage) {
-			return e.newImage + "@sha256:new", nil
+			e.newImageReads++
+			if e.movedTag && e.newImageReads > 1 {
+				return "sha256:" + strings.Repeat("b", 64), nil
+			}
+			return "sha256:" + strings.Repeat("a", 64), nil
 		}
 		return e.oldImage + "@sha256:old", nil
 	case strings.Contains(joined, "config --images panel"):
@@ -100,7 +123,7 @@ func TestApplySuccessCleansTrustedPanelHistoryButProtectsContainersAndCustomImag
 	opts, _, _, _ := prepareApplyTest(t, executor)
 	repo, _ := trustedRepositoryOf(executor.newImage)
 	executor.imageList = strings.Join([]string{
-		repo + "|0.1.15|" + executor.newImage + "@sha256:new",
+		repo + "|0.1.15|sha256:" + strings.Repeat("a", 64),
 		repo + "|0.1.13|sha256:stale",
 		repo + "|0.1.12|sha256:used",
 		repo + "|latest|sha256:latest",
@@ -160,12 +183,8 @@ func prepareApplyTest(t *testing.T, scenario *applyScenarioExecutor) (ApplyOptio
 	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(backupDir, "panel.db"), []byte("old-database"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dataDir, "panel.db"), []byte("possibly-migrated-database"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFixtureDB(t, filepath.Join(backupDir, "panel.db"), "preflight")
+	writeFixtureDB(t, filepath.Join(dataDir, "panel.db"), "old-database")
 	stateFile := filepath.Join(dataDir, "updater", "apply-status.json")
 	store := NewApplyStateStore(stateFile)
 	now := time.Now().UTC()
@@ -215,6 +234,9 @@ func TestApplySuccess(t *testing.T) {
 	}
 	assertPanelOnlyCompose(t, executor.calls, opts.ComposeProject)
 	joined := flattenCalls(executor.calls)
+	if strings.Count(joined, "pull "+executor.newImage) != 1 || strings.Contains(joined, "--pull always") || !strings.Contains(joined, "--pull never") || !strings.Contains(joined, "inspect --format {{.Image}} "+opts.CurrentContainer) {
+		t.Fatalf("recreate did not enforce image identity: %s", joined)
+	}
 	if !strings.Contains(joined, "image rm "+executor.oldImage) || !strings.Contains(joined, "image prune --force --filter label=org.opencontainers.image.title=stardew-server-anxi-panel") {
 		t.Fatalf("successful apply did not clean old panel images: %s", joined)
 	}
@@ -231,6 +253,9 @@ func TestApplyFailureAndRollbackScenarios(t *testing.T) {
 		{"compose recreate", func(e *applyScenarioExecutor) { e.composeFail = true }, PhaseFailedRolledBack, CodeComposeRecreateFailed, true},
 		{"new unhealthy", func(e *applyScenarioExecutor) { e.unhealthy = true }, PhaseFailedRolledBack, CodeHealthCheckFailed, true},
 		{"version mismatch", func(e *applyScenarioExecutor) { e.versionMismatch = true }, PhaseFailedRolledBack, CodeVersionMismatch, true},
+		{"tag changed before stop", func(e *applyScenarioExecutor) { e.movedTag = true }, PhaseFailedRolledBack, "panel_target_changed", false},
+		{"correct version wrong image", func(e *applyScenarioExecutor) { e.wrongContainer = true }, PhaseFailedRolledBack, "panel_target_changed", true},
+		{"wrong rollback image", func(e *applyScenarioExecutor) { e.unhealthy = true; e.wrongRollback = true }, PhaseRollbackFailed, CodeRollbackFailed, true},
 		{"rollback failure", func(e *applyScenarioExecutor) { e.unhealthy = true; e.rollbackFail = true }, PhaseRollbackFailed, CodeRollbackFailed, true},
 	}
 	for _, tt := range tests {
@@ -250,8 +275,7 @@ func TestApplyFailureAndRollbackScenarios(t *testing.T) {
 				t.Fatalf("old env not restored: %s", env)
 			}
 			if tt.restoredDB {
-				db, _ := os.ReadFile(dbFile)
-				if string(db) != "old-database" {
+				if db := readFixtureDB(t, dbFile); db != "old-database" {
 					t.Fatalf("database not restored: %q", db)
 				}
 			}

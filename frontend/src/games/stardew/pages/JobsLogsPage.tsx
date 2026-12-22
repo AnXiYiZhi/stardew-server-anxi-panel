@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { subscribeVisiblePoll } from '../../../core/visible-polling'
 import { currentSessionGeneration } from '../../../auth-session-events'
 import type { ControlCommand, Job, JobLog } from '../../../types'
+import { appendOlderJobs } from '../../../core/job-list'
 import type { StardewPageProps } from '../stardew-routes'
 import {
   clearJobErrorLogs,
@@ -114,6 +115,10 @@ function suggestNextPort(port: string): string {
 
 export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
   const [jobs, setJobs] = useState<Job[]>([])
+  const [nextBefore, setNextBefore] = useState<string>()
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const listGeneration = useRef(0)
+  const [streamGeneration, setStreamGeneration] = useState(0)
   const [controlCommands, setControlCommands] = useState<ControlCommand[]>([])
   const [controlCommandPage, setControlCommandPage] = useState(1)
   const [controlCommandsError, setControlCommandsError] = useState('')
@@ -143,16 +148,36 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
   const { refreshJobs: dashRefreshJobs, refreshInstanceState, refreshInviteCode } = dashboardData
 
   const loadJobs = useCallback(async (): Promise<Job[] | null> => {
+    const generation = ++listGeneration.current
     try {
       const res = await getJobs()
+      if (generation !== listGeneration.current) return null
+      setNextBefore(res.nextBefore)
       setJobs(res.jobs)
       setJobsError('')
       return res.jobs
     } catch (e) {
-      setJobsError(errorMessage(e))
+      if (generation === listGeneration.current) setJobsError(errorMessage(e))
       return null
     }
   }, [])
+
+  async function loadOlderJobs() {
+    if (!nextBefore || loadingOlder) return
+    const generation = listGeneration.current
+    setLoadingOlder(true)
+    try {
+      const page = await getJobs(undefined, { before: nextBefore })
+      if (generation !== listGeneration.current) return
+      setJobs(current => appendOlderJobs(current, page.jobs))
+      setNextBefore(page.nextBefore)
+      setJobsError('')
+    } catch (error) {
+      if (generation === listGeneration.current) setJobsError(errorMessage(error))
+    } finally {
+      setLoadingOlder(false)
+    }
+  }
 
   const loadControlCommands = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -225,6 +250,7 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
               ? logsRes.logs[logsRes.logs.length - 1].sequence
               : 0
           es = createJobEventSource(selectedJobId, lastSeq)
+          es.onopen = () => { if (!cancelled) setSseError('') }
 
           es.addEventListener('log', (ev) => {
             if (cancelled) return
@@ -254,8 +280,9 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
 
           es.onerror = () => {
             if (cancelled) return
-            setSseError('实时日志连接已断开，可手动点击刷新')
-            es?.close()
+            setSseError(es?.readyState === EventSource.CLOSED
+              ? '实时日志连接已断开，可手动点击刷新'
+              : '实时日志暂时断开，正在重连…')
           }
         }
       } catch (e) {
@@ -270,7 +297,7 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
       cancelled = true
       es?.close()
     }
-  }, [selectedJobId, loadJobs, dashRefreshJobs, refreshInstanceState, refreshInviteCode])
+  }, [selectedJobId, streamGeneration, loadJobs, dashRefreshJobs, refreshInstanceState, refreshInviteCode])
 
   // 新日志到来时自动滚动到底部
   useEffect(() => {
@@ -299,13 +326,7 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
         setLogs([])
         setLogsTruncated(false)
       } else {
-        const jobRes = await getJob(selectedJobId).catch(() => null)
-        const logsRes = await getLatestJobLogs(selectedJobId).catch(() => null)
-        if (jobRes) setSelectedJob(jobRes.job)
-        if (logsRes) {
-          setLogs(logsRes.logs)
-          setLogsTruncated(logsRes.hasEarlier)
-        }
+        setStreamGeneration(value => value + 1)
       }
     } finally {
       setBusy(false)
@@ -318,6 +339,8 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
     setJobsError('')
     try {
       await clearJobs()
+      listGeneration.current++
+      setNextBefore(undefined)
       setJobs([])
       setSelectedJobId(null)
       setSelectedJob(null)
@@ -511,6 +534,11 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
                 </span>
               </button>
             ))}
+              {nextBefore ? (
+                <button type="button" className="sd-btn-tan" disabled={loadingOlder || busy} onClick={() => void loadOlderJobs()}>
+                  {loadingOlder ? '正在加载…' : '加载更早的任务'}
+                </button>
+              ) : null}
           </div>
 
           {/* ── 右：任务详情 ── */}
@@ -743,7 +771,7 @@ export function JobsLogsPage({ user, dashboardData }: StardewPageProps) {
         >
           <div className="sd-confirm-dialog">
             <h3 id="sd-clear-job-errors-title">清空错误日志</h3>
-            <p>确定清空所有任务中的错误日志和错误详情吗？任务记录和任务状态会保留。</p>
+            <p>确定清空已结束任务的错误日志和错误详情吗？将保留任务记录、状态和进行中任务的日志。</p>
             <div className="sd-confirm-actions">
               <button
                 className="sd-btn-tan"

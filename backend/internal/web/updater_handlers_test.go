@@ -105,10 +105,10 @@ func (f *fakeUpdaterService) ApplyStatus() (updater.ApplyStatus, error) {
 	return updater.ApplyStatus{UpdateID: "apply", Phase: updater.PhaseChecking}, nil
 }
 
-func (f *fakeUpdaterService) StartApply(_ context.Context, from, to string) (updater.ApplyStatus, error) {
+func (f *fakeUpdaterService) StartApplyRequest(_ context.Context, from, to, requestID string) (updater.ApplyStatus, error) {
 	f.applies++
 	f.applyFrom, f.applyTo = from, to
-	return updater.ApplyStatus{UpdateID: "apply", Phase: updater.PhaseBackingUp}, nil
+	return updater.ApplyStatus{RequestID: requestID, UpdateID: "apply", Phase: updater.PhaseBackingUp}, nil
 }
 
 func TestUpdaterEndpointsAreAdminOnly(t *testing.T) {

@@ -2,7 +2,7 @@ import type { StardewPageProps } from '../stardew-routes'
 import { SavesSection } from '../SavesSection'
 import { saveImportRuntimeUnsupported } from '../save-import'
 
-export function SavesPage({ user, instanceState, dashboardData, onNavigate, saveActionRequest }: StardewPageProps) {
+export function SavesPage({ user, instanceId, instanceState, dashboardData, onNavigate, saveActionRequest }: StardewPageProps) {
   return (
     <div className="sd-page sd-saves-page">
       <div className="sd-page-header">
@@ -17,11 +17,12 @@ export function SavesPage({ user, instanceState, dashboardData, onNavigate, save
       </div>
 
       <SavesSection
+        instanceId={instanceId}
         state={instanceState?.state ?? ''}
         isAdmin={user.role === 'admin'}
-        onJobStarted={(_jobId) => {
+        onJobStarted={(jobId) => {
           dashboardData.requestInviteCodeRefresh()
-          dashboardData.refreshJobs()
+          dashboardData.trackJob(jobId)
           dashboardData.refreshInstanceState()
           onNavigate('overview')
         }}

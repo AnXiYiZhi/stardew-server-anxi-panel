@@ -137,6 +137,9 @@ func normalizeRestartScheduleRequest(instanceID string, req restartScheduleReque
 	if err != nil {
 		return storage.UpsertRestartScheduleParams{}, fmt.Errorf("开启时间格式必须是 HH:MM")
 	}
+	if startupTime == shutdownTime {
+		return storage.UpsertRestartScheduleParams{}, fmt.Errorf("开启时间和关闭时间不能相同")
+	}
 	timezone := strings.TrimSpace(req.Timezone)
 	if timezone == "" {
 		timezone = defaultRestartScheduleTimezone
@@ -183,6 +186,12 @@ func normalizeWarningMinutes(values []int) []int {
 	return clean
 }
 
+func validRestartTimes(schedule storage.RestartSchedule) bool {
+	stop, e1 := normalizeClockTime(schedule.ShutdownTime)
+	start, e2 := normalizeClockTime(schedule.StartupTime)
+	return e1 == nil && e2 == nil && stop != start
+}
+
 func makeRestartScheduleDTO(schedule storage.RestartSchedule, now time.Time) restartScheduleDTO {
 	nextShutdown, nextStartup := nextRestartScheduleWindow(schedule, now)
 	dto := restartScheduleDTO{
@@ -203,7 +212,13 @@ func makeRestartScheduleDTO(schedule storage.RestartSchedule, now time.Time) res
 		CreatedAt:            schedule.CreatedAt,
 		UpdatedAt:            schedule.UpdatedAt,
 	}
-	if !schedule.Enabled {
+	if !validRestartTimes(schedule) {
+		status, message := "invalid_schedule", "计划已暂停。请设置两个不同的有效开关服时间，再重新启用。"
+		dto.Enabled = false
+		dto.LastStatus = &status
+		dto.LastMessage = &message
+	}
+	if !dto.Enabled {
 		dto.NextShutdownAt = nil
 		dto.NextStartupAt = nil
 	}
@@ -226,12 +241,13 @@ func nextRestartScheduleWindow(schedule storage.RestartSchedule, now time.Time) 
 	year, month, day := localNow.Date()
 	shutdown := time.Date(year, month, day, shutdownHour, shutdownMinute, 0, 0, loc)
 	startup := time.Date(year, month, day, startupHour, startupMinute, 0, 0, loc)
-	if !startup.After(shutdown) {
-		startup = startup.Add(24 * time.Hour)
-	}
+	// While maintenance is in progress, startup belongs to the current
+	// window even though shutdown already belongs to the next one.
 	if !localNow.Before(shutdown) {
-		shutdown = shutdown.Add(24 * time.Hour)
-		startup = startup.Add(24 * time.Hour)
+		shutdown = shutdown.AddDate(0, 0, 1)
+	}
+	if !localNow.Before(startup) {
+		startup = startup.AddDate(0, 0, 1)
 	}
 	return shutdown, startup
 }
@@ -244,11 +260,11 @@ func currentRestartScheduleWindow(schedule storage.RestartSchedule, now time.Tim
 	year, month, day := localNow.Date()
 	shutdown := time.Date(year, month, day, shutdownHour, shutdownMinute, 0, 0, loc)
 	if localNow.Before(shutdown) {
-		shutdown = shutdown.Add(-24 * time.Hour)
+		shutdown = shutdown.AddDate(0, 0, -1)
 	}
 	startup := time.Date(shutdown.Year(), shutdown.Month(), shutdown.Day(), startupHour, startupMinute, 0, 0, loc)
 	if !startup.After(shutdown) {
-		startup = startup.Add(24 * time.Hour)
+		startup = startup.AddDate(0, 0, 1)
 	}
 	return shutdown, startup
 }
@@ -328,6 +344,9 @@ func (s *RestartScheduler) tick(ctx context.Context) {
 }
 
 func (s *RestartScheduler) processSchedule(ctx context.Context, schedule storage.RestartSchedule, now time.Time) error {
+	if !validRestartTimes(schedule) {
+		return nil
+	}
 	instance, err := s.store.GetInstance(ctx, schedule.InstanceID)
 	if err != nil {
 		return err
@@ -439,20 +458,35 @@ func (s *RestartScheduler) runShutdown(ctx context.Context, driver registry.Game
 			return err
 		}
 	}
-	if schedule.SkipIfPlayersOnline {
-		players, err := s.onlinePlayerCount(ctx, driver, instance)
-		if err == nil && players > 0 {
-			return s.store.MarkRestartScheduleAction(ctx, schedule.InstanceID, "shutdown", actionAt, "skipped_players_online", fmt.Sprintf("有 %d 名玩家在线，已跳过本次计划关闭。", players))
-		}
-	}
 	if instance.State != storage.InstanceStateRunning && instance.State != storage.InstanceStateStarting {
 		return s.store.MarkRestartScheduleAction(ctx, schedule.InstanceID, "shutdown", actionAt, "skipped_not_running", "服务器未运行，计划关闭无需执行。")
+	}
+	checkPlayers := func() (bool, error) {
+		if !schedule.SkipIfPlayersOnline {
+			return false, nil
+		}
+		players, err := s.onlinePlayerCount(ctx, driver, instance)
+		if err != nil {
+			s.logger.Warn("restart schedule player check unavailable", "instance", instance.ID, "error", err)
+			return true, s.store.MarkRestartScheduleAction(ctx, schedule.InstanceID, "shutdown", actionAt, "skipped_players_unknown", "无法确认当前在线人数，已跳过本次计划关闭。")
+		}
+		if players > 0 {
+			return true, s.store.MarkRestartScheduleAction(ctx, schedule.InstanceID, "shutdown", actionAt, "skipped_players_online", fmt.Sprintf("有 %d 名玩家在线，已跳过本次计划关闭。", players))
+		}
+		return false, nil
+	}
+	if skip, err := checkPlayers(); skip {
+		return err
 	}
 	if schedule.BackupBeforeShutdown {
 		if backupName, err := backupActiveSave(instance); err != nil {
 			return s.store.MarkRestartScheduleAction(ctx, schedule.InstanceID, "shutdown", actionAt, "backup_failed", sanitizeErrorMsg(err, "计划关闭前备份失败"))
 		} else if backupName != "" {
 			s.logger.Info("restart schedule backup created", "instance", instance.ID, "backup", backupName)
+			// A player may have joined during a long backup.
+			if skip, err := checkPlayers(); skip {
+				return err
+			}
 		}
 	}
 	_ = s.sendSay(ctx, driver, instance, "[Panel] 服务器正在进入计划维护，马上关闭。")
@@ -482,22 +516,46 @@ type restartPlayerLister interface {
 	ListPlayers(ctx context.Context, instance registry.Instance) (*sj.PlayersResult, error)
 }
 
+type restartPlayerProbe interface {
+	PlayersForShutdown(context.Context, registry.Instance) (*sj.PlayersResult, error)
+}
+
 func (s *RestartScheduler) onlinePlayerCount(ctx context.Context, driver registry.GameDriver, instance storage.Instance) (int, error) {
-	lister, ok := driver.(restartPlayerLister)
-	if !ok {
-		return 0, nil
+	readCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var result *sj.PlayersResult
+	var err error
+	switch probe := driver.(type) {
+	case restartPlayerProbe:
+		result, err = probe.PlayersForShutdown(readCtx, makeRegistryInstance(instance))
+	case restartPlayerLister:
+		result, err = probe.ListPlayers(readCtx, makeRegistryInstance(instance))
+	default:
+		return 0, errors.New("driver does not provide online counts")
 	}
-	result, err := lister.ListPlayers(ctx, makeRegistryInstance(instance))
 	if err != nil {
 		return 0, err
 	}
-	if result.OnlineCount != nil {
-		return *result.OnlineCount, nil
+	if err := readCtx.Err(); err != nil {
+		return 0, err
 	}
-	count := 0
-	for _, player := range result.Players {
-		if player.Status == "online" {
-			count++
+	if result == nil || result.OnlineCount == nil || *result.OnlineCount < 0 || result.ParseStatus == "unavailable" || result.Source == "panel_cache" {
+		return 0, errors.New("missing live player count")
+	}
+	if result.InstanceID != "" && result.InstanceID != instance.ID {
+		return 0, errors.New("player count belongs to a different instance")
+	}
+	at, err := time.Parse(time.RFC3339Nano, result.UpdatedAt)
+	age := time.Since(at)
+	if err != nil || age > 15*time.Second || age < -2*time.Second {
+		return 0, errors.New("stale or invalid player observation")
+	}
+	count := *result.OnlineCount
+	if count == 0 {
+		for _, player := range result.Players {
+			if player.Status == "online" {
+				return 0, errors.New("online player conflicts with reported zero count")
+			}
 		}
 	}
 	return count, nil

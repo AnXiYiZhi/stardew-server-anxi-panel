@@ -119,6 +119,10 @@ GitHub Actions 状态和制品查询优先使用已认证的 `gh api` 或 GitHub
 - 本地 Vite、VitePress、Python HTTP 等长运行预览服务必须直接作为可等待的 `shell_command` cell 运行；Windows 当前策略会拒绝嵌套 `pwsh` 中用 `Start-Process` 派生后台预览，禁止再次使用该形态。工具超时或终止 cell 后不得假定子进程已退出。启动前同时检查 `Get-NetTCPConnection -State Listen` 和 `netsh interface ipv4 show excludedportrange protocol=tcp`，默认端口也必须不在排除范围内；清理后再次检查精确监听端口，不能把同号 outbound/Bound 连接误判为服务残留。清理时同时核对 PID、进程名、工作区命令行和端口，只停止本任务拥有的进程。
 - 正式发布门禁不得在同一个工具编排调用中以 `Promise.all` 等方式并发启动多个长运行 Shell；必须逐项使用可等待、可取得完整退出码与输出的独立调用。编排层异常、超时或提前返回后，先核对精确宿主进程、容器和 volume，再决定恢复或重跑，禁止在终态未知时重复启动同一门禁。
 - 长测试预期输出超过工具预算时，启动前先确定任务专属完整日志路径；Go 整包优先 `go test -json` 落盘，再向工具投影失败用例、包终态和退出码。不能仅依赖工具截断后的输出或 `--rm` 容器结束后的日志恢复；失败原因未完整读取前不宣称已定位，也不机械重跑独立通过的检查。
+- 每次启动新的 Go 竞态测试容器后，在同一容器内核对 `go env CGO_ENABLED CC` 并用对应编译器完成最小编译链接探针，再运行 `go test -race`。Go 缓存卷不能证明当前容器已有 C 工具链。
+- pwsh 调用已编译 Go 测试二进制（包括 `docker exec`）时，带点参数必须整体引用并放入参数数组，使用 `'-test.v'`、`'-test.run=完整模式'`、`'-test.timeout=10m'` 等独立元素，禁止裸传被拆为 `-test`。读取仍在写入的 JSONL 日志时只投影已完整且通过 `Test-Json` 的行，等原 session 退出后核对完整日志与退出码。
+- 自定义 `docker top` 列必须包含 PID，默认使用 `docker top <name> -eo pid,comm,etime,state,pcpu`，不要把可能含凭据的完整进程参数写入日志。
+- pwsh 给原生命令动态展开参数时，使用 `[string[]]$argv = @(if (...) { ... } else { ... })` 物化整个分支并检查元素个数，避免单项被拆成字符。双向传输 DinD 文件前先核对挂载，运行时 `/tmp` 为 tmpfs 时改用显式共享目录或经 SHA-256 核验的原生字节流，禁止依赖 `docker cp` 看到该挂载。
 - Windows `exec_command` 内部 `Start-Sleep`/轮询等待必须明显短于对应 `yield_time_ms`，禁止用 30 秒 sleep 吃满 30000 ms 工具上限；状态复查默认立即查询。长命令返回 session 时必须保留完整返回对象并用 `write_stdin(session_id)` 续接，不能只投影 output 或把缺失 exit code 当失败。
 - Windows 上 `npm ci` 若因现有 `node_modules` 文件锁报 `EPERM`，不得强删目录或反复重试；改用与发布版本一致的 Node Linux 容器和独立 `node_modules` volume 完成门禁，再按精确名称清理测试 volume。
 - 进入任一 Node 子项目执行门禁前必须先读取该目录当前 `package.json.scripts`，只能调用实际声明的脚本；不得把相邻 package 的脚本名直接复用。官网正式构建入口是 `website` 下的 `npm run docs:build`，不是 `npm run build`。

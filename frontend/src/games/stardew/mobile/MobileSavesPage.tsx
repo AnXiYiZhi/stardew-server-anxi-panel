@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, cancelSaveUploadPreview, exportSave, getSaveBackups, restoreSaveBackup, uploadSavePreview, uploadSaveCommitAndStart } from '../../../api'
+import { cancelSaveUploadPreview, exportSave, getSaveBackups, uploadSavePreview, uploadSaveCommitAndStart } from '../../../api'
+import { useSaveRestore } from '../useSaveRestore'
 import type { BackupInfo, SaveInfo, UploadPreviewResult } from '../../../types'
 import { errorMessage, formatBytes, formatDate } from '../../../core/helpers'
 import { ModalPortal } from '../../../core/ModalPortal'
@@ -16,7 +17,7 @@ import {
 } from '../save-import'
 import './MobileSavesPage.css'
 
-type MobileSavesPageProps = Pick<StardewPageProps, 'user' | 'instanceState' | 'dashboardData'>
+type MobileSavesPageProps = Pick<StardewPageProps, 'user' | 'instanceId' | 'instanceState' | 'dashboardData'>
 
 type SaveStatus = 'active' | 'available' | 'missing'
 
@@ -89,7 +90,7 @@ function saveStatusTagClass(status: SaveStatus): string {
   return 'sd-tag sd-msave-status-tag'
 }
 
-export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSavesPageProps) {
+export function MobileSavesPage({ user, instanceId, instanceState, dashboardData }: MobileSavesPageProps) {
   const isAdmin = user.role === 'admin'
   const state = instanceState?.state ?? null
   // 和桌面 SavesSection.tsx 的 isRunning 判断逐字一致：starting 阶段也算“运行中”，
@@ -107,10 +108,7 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
   const [backups, setBackups] = useState<BackupInfo[]>([])
   const [backupsLoading, setBackupsLoading] = useState(false)
   const [backupsError, setBackupsError] = useState<string | null>(null)
-  const [restoreTarget, setRestoreTarget] = useState<BackupInfo | null>(null)
-  const [restoreNeedsOverwrite, setRestoreNeedsOverwrite] = useState(false)
   const [restoreBusy, setRestoreBusy] = useState(false)
-  const [restoreError, setRestoreError] = useState<string | null>(null)
 
   // ── 导入存档（上传）：逻辑照抄桌面 SavesSection.tsx 的 handleUploadPreview/
   // handleUploadCommit/handleUploadCancel，只是把 onJobStarted/onSavesChanged 回调
@@ -161,7 +159,7 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
     setBackupsLoading(true)
     setBackupsError(null)
     try {
-      const result = await getSaveBackups()
+      const result = await getSaveBackups(instanceId)
       setBackups(Array.isArray(result.backups) ? result.backups : [])
     } catch (e) {
       setBackupsError(errorMessage(e))
@@ -173,48 +171,32 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
   useEffect(() => {
     void loadBackups()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin])
+  }, [isAdmin, instanceId])
 
-  function openRestoreDialog(backup: BackupInfo) {
-    setRestoreTarget(backup)
-    setRestoreNeedsOverwrite(saveRows.some((save) => save.name === backup.saveName))
-    setRestoreError(null)
-  }
-
-  function closeRestoreDialog() {
-    setRestoreTarget(null)
-    setRestoreNeedsOverwrite(false)
-    setRestoreError(null)
-  }
-
-  async function handleRestoreConfirmed(overwrite: boolean) {
-    if (!restoreTarget) return
-    setRestoreBusy(true)
-    setRestoreError(null)
-    try {
-      const result = await restoreSaveBackup(restoreTarget.name, overwrite, isRunning)
-      setRestoreTarget(null)
-      setRestoreNeedsOverwrite(false)
-      if (result.jobId) {
-        // Server was running: stop -> restore -> start submitted as one job.
-        // Refresh the shared job list so the dashboard hook picks it up and
-        // polls it (same SSE mechanism as any other lifecycle job); it will
-        // refresh saves/state itself once the job finishes.
-        dashboardData.refreshJobs()
-      } else {
-        await Promise.all([dashboardData.refreshSaves(), loadBackups()])
-      }
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'save_exists') {
-        setRestoreNeedsOverwrite(true)
-        setRestoreError('同名存档已存在。确认覆盖后，系统会先备份当前存档再恢复此回档点。')
-      } else {
-        setRestoreError(errorMessage(e))
-      }
-    } finally {
-      setRestoreBusy(false)
-    }
-  }
+  const {
+    restoreBackup: restoreTarget,
+    restoreNeedsOverwrite,
+    restoreSaveExists,
+    restoreBlocked,
+    restorePending,
+    restoreError,
+    restoreJobError,
+    openRestoreDialog,
+    cancelRestoreDialog: closeRestoreDialog,
+    handleRestoreConfirmed,
+  } = useSaveRestore({
+    instanceId,
+    jobs: dashboardData.jobs,
+    saves: saveRows,
+    isAdmin,
+    isRunning,
+    busy: restoreBusy,
+    setBusy: setRestoreBusy,
+    onJobStarted: dashboardData.trackJob,
+    onStateRefresh: dashboardData.refreshInstanceState,
+    loadSaves: dashboardData.refreshSaves,
+    loadBackups,
+  })
 
   async function handleRefresh() {
     setRefreshBusy(true)
@@ -432,6 +414,8 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
                 游戏日回档
               </div>
               {backupsError ? <div className="sd-notice sd-notice--error sd-msave-notice">{backupsError}</div> : null}
+          {restorePending ? <p role="status">正在处理回档任务，请勿重复提交。</p> : null}
+          {restoreJobError ? <div role="alert" className="sd-notice sd-notice--error sd-msave-notice">{restoreJobError}</div> : null}
               {backupsLoading ? (
                 <div className="sd-msave-empty">
                   <div className="sd-msave-empty-title">正在读取回档列表</div>
@@ -454,7 +438,7 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
                         type="button"
                         className="sd-btn-green sd-msave-gameday-btn"
                         aria-label={`回档到${saveDateText(backup)}`}
-                        disabled={restoreBusy}
+                        disabled={restoreBlocked}
                         onClick={() => openRestoreDialog(backup)}
                       >
                         回档
@@ -695,14 +679,15 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
           <div className="sd-panel sd-msave-dialog">
             <h3 id="mobile-save-restore-title">回档到此日</h3>
             <p className="sd-msave-dialog-text">
-              确定回档到 "{restoreTarget.name}" 吗？回档后会生成存档 "{restoreTarget.saveName}"。
+              确定恢复备份 "{restoreTarget.name}" 吗？将恢复存档 <strong>{restoreTarget.saveName}</strong>。不会切换活动存档。
+              {activeSaveName && isRunning ? <>重启时仍将加载 <strong>{activeSaveName}</strong>。</> : null}
             </p>
             {isRunning ? (
               <div className="sd-notice sd-notice--error sd-msave-notice">
-                服务器正在运行中。确认后将自动停止服务器、完成回档，并重新启动服务器；整个过程可能需要几分钟，请勿在此期间反复点击。
+              系统会先校验备份，通过后自动停服、回档并重启。请勿重复提交。
               </div>
             ) : null}
-            {restoreNeedsOverwrite ? (
+            {restoreNeedsOverwrite || restoreSaveExists ? (
               <div className="sd-notice sd-notice--error sd-msave-notice">
                 同名存档已存在。选择覆盖回档时，系统会先备份当前存档，再用这个回档点覆盖它。
               </div>
@@ -717,12 +702,12 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
               >
                 取消
               </button>
-              {restoreNeedsOverwrite ? (
+              {restoreNeedsOverwrite || restoreSaveExists ? (
                 <button
                   type="button"
                   className="sd-btn-delete sd-msave-dialog-btn"
                   onClick={() => void handleRestoreConfirmed(true)}
-                  disabled={!isAdmin || restoreBusy}
+                  disabled={restoreBlocked}
                 >
                   {restoreBusy ? (isRunning ? '正在停止服务器…' : '回档中…') : isRunning ? '覆盖回档（自动重启）' : '覆盖回档'}
                 </button>
@@ -731,7 +716,7 @@ export function MobileSavesPage({ user, instanceState, dashboardData }: MobileSa
                   type="button"
                   className="sd-btn-green sd-msave-dialog-btn"
                   onClick={() => void handleRestoreConfirmed(false)}
-                  disabled={!isAdmin || restoreBusy}
+                  disabled={restoreBlocked}
                 >
                   {restoreBusy ? (isRunning ? '正在停止服务器…' : '回档中…') : isRunning ? '确认回档（自动重启）' : '确认回档'}
                 </button>

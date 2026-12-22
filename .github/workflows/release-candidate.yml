@@ -9,6 +9,7 @@ on:
       - "backend/**"
       - "frontend/**"
       - "!frontend/scripts/**"
+      - "frontend/scripts/precompress.mjs"
       - "browser-extensions/**"
       - "deploy/**"
       - "scripts/release-candidate.*"

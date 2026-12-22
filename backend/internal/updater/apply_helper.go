@@ -113,10 +113,23 @@ func RunApply(ctx context.Context, opts ApplyOptions) error {
 	if opts.DataDir == "" {
 		opts.DataDir = "/data"
 	}
+	lease, err := lockUpdateFile(opts.StateFile+".execution", true)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	store := NewApplyStateStore(opts.StateFile)
 	status, err := store.Read()
 	if err != nil {
 		return err
+	}
+	// The backup directory is fixed in the helper argv before dispatch.
+	// A delayed helper cannot take over a newer or completed transaction.
+	expectedDir := filepath.Join(opts.DataDir, "updater", "backups", status.UpdateID)
+	if !containerReferencePattern.MatchString(status.UpdateID) || filepath.Clean(opts.BackupDir) != expectedDir ||
+		status.Phase != PhaseBackingUp || status.FromVersion != opts.FromVersion || status.ToVersion != opts.TargetVersion ||
+		status.OriginalImage != opts.CurrentImage || status.OriginalDigest != opts.OriginalDigest {
+		return errors.New("apply helper does not own the pending update")
 	}
 	setPhase := func(phase string, progress int, message string) error {
 		status.Phase, status.Progress, status.UpdatedAt = phase, progress, now().UTC()
@@ -130,8 +143,8 @@ func RunApply(ctx context.Context, opts ApplyOptions) error {
 		status.Phase, status.Progress, status.ErrorCode, status.Error, status.Result = phase, 100, code, message, result
 		status.UpdatedAt, status.FinishedAt = finished, &finished
 		status.Logs = append(status.Logs, LogEntry{At: finished, Level: "error", Message: message})
-		if err := store.Write(status); err != nil {
-			return err
+		if err := writeTerminalStatus(store, opts.BackupDir, status); err != nil {
+			return errors.Join(errors.New(message), err)
 		}
 		return errors.New(message)
 	}
@@ -171,7 +184,7 @@ func RunApply(ctx context.Context, opts ApplyOptions) error {
 		return failTerminal(PhaseFailedRolledBack, "deployment_backup_failed", "升级清单备份失败", "当前面板未改变")
 	}
 
-	recreateAttempted := false
+	stopAttempted, recreateAttempted := false, false
 	selected := ""
 	selectedDigest := ""
 	operationErr := func() error {
@@ -210,7 +223,8 @@ func RunApply(ctx context.Context, opts ApplyOptions) error {
 				digestCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 				digest, digestErr := executor.Output(digestCtx, "image", "inspect", "--format", "{{.Id}}", candidate)
 				cancel()
-				if digestErr != nil || !strings.Contains(digest, "sha256:") {
+				digest = strings.TrimSpace(digest)
+				if digestErr != nil || !panelContentID.MatchString(digest) {
 					continue
 				}
 				selected, selectedDigest = candidate, digest
@@ -234,16 +248,31 @@ func RunApply(ctx context.Context, opts ApplyOptions) error {
 		if configErr != nil || strings.TrimSpace(resolved) != selected {
 			return applyFailure{"deployment_update_failed", "Compose 配置未精确解析到目标镜像"}
 		}
-		if err := setPhase(PhaseRecreating, 55, "正在由独立 helper 重建 panel 服务"); err != nil {
+		if err := setPhase(PhaseRecreating, 55, "正在等待已受理的写请求和后台任务结束，再重建 panel 服务"); err != nil {
 			return applyFailure{"state_write_failed", "无法更新升级状态"}
+		}
+		if err := waitForMutationDrain(ctx, opts.StateFile); err != nil {
+			return applyFailure{"panel_writes_pending", "无法确认已受理的写入和任务全部结束，已取消停机"}
+		}
+		// Keep the trusted version tag in .env for future Compose invocations.
+		// Never resolve it from a registry a second time during this transaction.
+		if status.PinnedTarget == nil {
+			local, err := executor.Output(ctx, "image", "inspect", "--format", "{{.Id}}", selected)
+			if err != nil || strings.TrimSpace(local) != selectedDigest {
+				return applyFailure{"panel_target_changed", "目标标签对应的本地镜像已变化，未重建面板"}
+			}
+		}
+		stopAttempted = true
+		if err := stopPanelWriter(ctx, executor, opts.CurrentContainer); err != nil {
+			return applyFailure{CodeComposeRecreateFailed, "无法确认旧面板已停止，未替换数据库"}
+		}
+		dbPath := filepath.Join(opts.DataDir, opts.DatabaseRelative)
+		if err := backupAtCutover(ctx, dbPath, opts.BackupDir); err != nil {
+			return applyFailure{CodeDatabaseBackupFailed, "无法创建切换前的 SQLite 最终快照，未替换数据库"}
 		}
 		recreateAttempted = true
 		recreateCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		pullPolicy := "always"
-		if status.PinnedTarget != nil {
-			pullPolicy = "never"
-		}
-		err = executor.Run(recreateCtx, append(composeArgs, "up", "-d", "--pull", pullPolicy, "--force-recreate", "--no-deps", opts.ComposeService)...)
+		err = executor.Run(recreateCtx, append(composeArgs, "up", "-d", "--pull", "never", "--force-recreate", "--no-deps", opts.ComposeService)...)
 		cancel()
 		if err != nil {
 			return applyFailure{CodeComposeRecreateFailed, "panel 服务重建失败"}
@@ -254,11 +283,12 @@ func RunApply(ctx context.Context, opts ApplyOptions) error {
 		if err := waitForPanel(ctx, executor, opts.CurrentContainer, to, opts.HealthTimeout, opts.PollInterval); err != nil {
 			return err
 		}
-		if status.PinnedTarget != nil {
-			actual, err := executor.Output(ctx, "inspect", "--format", "{{.Image}}", opts.CurrentContainer)
-			if err != nil || strings.TrimSpace(actual) != status.PinnedTarget.ImageID {
-				return applyFailure{"full_stack_target_changed", "新 Panel 容器未使用已确认的镜像内容"}
+		if err := checkContainerImage(ctx, executor, opts.CurrentContainer, selectedDigest); err != nil {
+			code := "panel_target_changed"
+			if status.PinnedTarget != nil {
+				code = "full_stack_target_changed"
 			}
+			return applyFailure{code, "新 Panel 容器未使用已确认的镜像内容"}
 		}
 		return nil
 	}()
@@ -269,19 +299,28 @@ func RunApply(ctx context.Context, opts ApplyOptions) error {
 		status.Phase, status.Progress, status.Result = PhaseSucceeded, 100, "面板升级并验收成功"
 		status.UpdatedAt, status.FinishedAt, status.Error, status.ErrorCode = finished, &finished, "", ""
 		status.Logs = append(status.Logs, LogEntry{At: finished, Level: "info", Message: "新面板三项健康验收全部通过"})
-		return store.Write(status)
+		return writeTerminalStatus(store, opts.BackupDir, status)
 	}
 	failure := applyFailure{"update_failed", "面板升级失败"}
 	if errors.As(operationErr, &failure) { /* structured */
 	}
-	if err := setPhase(PhaseRollingBack, 85, "升级未通过，正在自动恢复旧面板"); err != nil {
-		return err
-	}
-	rollbackErr := rollbackApply(ctx, executor, opts, backupCompose, backupEnv, recreateAttempted)
+	// Deployment recovery is protected by the execution lease and the
+	// verified stop, even if status storage has become unavailable.
+	progressErr := setPhase(PhaseRollingBack, 85, "升级未通过，正在自动恢复旧面板")
+	recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute+opts.HealthTimeout)
+	defer cancel()
+	rollbackErr := rollbackApply(recoveryCtx, executor, opts, backupCompose, backupEnv, stopAttempted, recreateAttempted)
 	if rollbackErr != nil {
-		return failTerminal(PhaseRollbackFailed, CodeRollbackFailed, failure.message+"；自动回滚失败", "需要管理员人工检查部署和数据库备份")
+		return errors.Join(progressErr, rollbackErr, failTerminal(PhaseRollbackFailed, CodeRollbackFailed, failure.message+"；自动回滚失败", "需要管理员人工检查部署和数据库备份"))
 	}
-	return failTerminal(PhaseFailedRolledBack, failure.code, failure.message, "已自动恢复并验收旧面板")
+	return errors.Join(progressErr, failTerminal(PhaseFailedRolledBack, failure.code, failure.message, "已自动恢复并验收旧面板"))
+}
+
+func writeTerminalStatus(store *ApplyStateStore, backupDir string, status ApplyStatus) error {
+	if err := store.Write(status); err != nil {
+		return errors.Join(err, writeJSONAtomic(filepath.Join(backupDir, "terminal-status.json"), status, 0600))
+	}
+	return nil
 }
 
 func cleanupPanelImages(ctx context.Context, executor ApplyExecutor, originalImage, originalDigest, selectedImage, selectedDigest string, status *ApplyStatus) {
@@ -444,26 +483,14 @@ func waitForPanel(ctx context.Context, executor ApplyExecutor, container, expect
 	return applyFailure{CodeHealthCheckFailed, "等待新 panel 健康超时"}
 }
 
-func rollbackApply(ctx context.Context, executor ApplyExecutor, opts ApplyOptions, backupCompose, backupEnv string, recreateAttempted bool) error {
+func rollbackApply(ctx context.Context, executor ApplyExecutor, opts ApplyOptions, backupCompose, backupEnv string, stopAttempted, recreateAttempted bool) error {
 	if recreateAttempted {
-		stopCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		stopErr := executor.Run(stopCtx, "stop", "--time", "10", opts.CurrentContainer)
-		cancel()
-		if stopErr != nil {
-			inspectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			state, inspectErr := executor.Output(inspectCtx, "inspect", "--format", "{{.State.Status}}", opts.CurrentContainer)
-			cancel()
-			if inspectErr == nil && strings.TrimSpace(state) != "exited" && strings.TrimSpace(state) != "dead" {
-				return errors.New("failed panel container could not be stopped")
-			}
-		}
-		backupDB := filepath.Join(opts.BackupDir, "panel.db")
-		targetDB := filepath.Join(opts.DataDir, filepath.Clean(opts.DatabaseRelative))
-		if err := copyFileAtomic(backupDB, targetDB, 0o600); err != nil {
+		if err := stopPanelWriter(ctx, executor, opts.CurrentContainer); err != nil {
 			return err
 		}
-		_ = os.Remove(targetDB + "-wal")
-		_ = os.Remove(targetDB + "-shm")
+		if err := restoreStoppedDatabase(ctx, filepath.Join(opts.DataDir, opts.DatabaseRelative), opts.BackupDir); err != nil {
+			return err
+		}
 	}
 	if err := copyFileAtomic(backupCompose, opts.ComposeFile, 0o600); err != nil {
 		return err
@@ -473,6 +500,17 @@ func rollbackApply(ctx context.Context, executor ApplyExecutor, opts ApplyOption
 		return err
 	}
 	if !recreateAttempted {
+		if stopAttempted {
+			state, err := executor.Output(ctx, "inspect", "--format", "{{.State.Status}}", opts.CurrentContainer)
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(state) == "exited" {
+				if err := executor.Run(ctx, "start", opts.CurrentContainer); err != nil {
+					return err
+				}
+			}
+		}
 		return waitForPanel(ctx, executor, opts.CurrentContainer, opts.FromVersion, opts.HealthTimeout, opts.PollInterval)
 	}
 	composeArgs := composeBaseArgs(opts.ComposeProject, opts.ComposeFile, envFile)
@@ -494,7 +532,20 @@ func rollbackApply(ctx context.Context, executor ApplyExecutor, opts ApplyOption
 	if err != nil {
 		return err
 	}
-	return waitForPanel(ctx, executor, opts.CurrentContainer, opts.FromVersion, opts.HealthTimeout, opts.PollInterval)
+	if err := waitForPanel(ctx, executor, opts.CurrentContainer, opts.FromVersion, opts.HealthTimeout, opts.PollInterval); err != nil {
+		return err
+	}
+	return checkContainerImage(ctx, executor, opts.CurrentContainer, opts.OriginalDigest)
+}
+
+func checkContainerImage(ctx context.Context, executor ApplyExecutor, name, want string) error {
+	inspectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	actual, err := executor.Output(inspectCtx, "inspect", "--format", "{{.Image}}", name)
+	if err != nil || want == "" || strings.TrimSpace(actual) != strings.TrimSpace(want) {
+		return errors.New("container image ID mismatch")
+	}
+	return nil
 }
 
 func updateEnvImage(path, image string) error {

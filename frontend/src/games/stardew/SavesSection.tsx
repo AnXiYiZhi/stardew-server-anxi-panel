@@ -193,6 +193,7 @@ function createNewGameRequestId() {
 }
 
 export function SavesSection({
+  instanceId,
   state,
   isAdmin,
   onJobStarted,
@@ -204,6 +205,7 @@ export function SavesSection({
   jobLogsByJobId,
   runtimeUnsupported,
 }: {
+  instanceId: string
   state: string
   isAdmin: boolean
   onJobStarted: (jobId: string) => void
@@ -248,14 +250,14 @@ export function SavesSection({
     setLoading(true)
     setMessage('')
     try {
-      const result = await getSaves()
+      const result = await getSaves(instanceId)
       setData(result)
     } catch (error) {
       setMessage(errorMessage(error))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [instanceId])
 
   const saves = data?.saves ?? []
   const activeImportJob = findActiveSaveImportJob(jobs)
@@ -290,7 +292,7 @@ export function SavesSection({
     handleBackupPolicySave,
     handleBackupDeleteConfirmed,
     clearBackupMessage,
-  } = useSaveBackups({ isAdmin, setBusy })
+  } = useSaveBackups({ instanceId, isAdmin, setBusy })
 
   const {
     restoreBackup,
@@ -298,10 +300,14 @@ export function SavesSection({
     restoreError,
     restoreSaveExists,
     restoreBlocked,
+    restorePending,
+    restoreJobError,
     openRestoreDialog,
     cancelRestoreDialog,
     handleRestoreConfirmed,
   } = useSaveRestore({
+    instanceId,
+    jobs,
     saves,
     isAdmin,
     isRunning,
@@ -805,6 +811,8 @@ export function SavesSection({
           </div>
           <div className="sd-save-backup-list-card">
             {backupMessage ? <div className="sd-saves-error">{backupMessage}</div> : null}
+        {restorePending ? <p role="status">正在处理回档任务，请勿重复提交。</p> : null}
+        {restoreJobError ? <p role="alert" className="sd-saves-error">{restoreJobError}</p> : null}
             {backupsLoading ? (
               <div className="sd-srv-empty">读取回档列表中…</div>
             ) : autoBackups.length > 0 ? (
@@ -1052,11 +1060,12 @@ export function SavesSection({
             <h3 id="sd-restore-save-title">回档到此日</h3>
             <p>
               确定回档到 <strong>"{restoreBackup.name}"</strong> 吗？
-              回档后会生成存档 <strong>"{restoreBackup.saveName}"</strong>。
+              将恢复存档 <strong>{restoreBackup.saveName}</strong>。不会切换活动存档。
+              {data?.activeSaveName && isRunning ? <>重启时仍将加载 <strong>{data?.activeSaveName}</strong>。</> : null}
             </p>
             {isRunning ? (
               <div className="sd-confirm-warning">
-                服务器正在运行中。确认后将自动停止服务器、完成回档，并重新启动服务器；整个过程可能需要几分钟，请勿在此期间反复点击。
+              系统会先校验备份，通过后自动停服、回档并重启。请勿重复提交。
               </div>
             ) : null}
             {restoreNeedsOverwrite || restoreSaveExists ? (
