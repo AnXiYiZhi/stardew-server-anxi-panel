@@ -400,7 +400,7 @@ ExpectPause(Pause(time: 600), false, PauseReason.None, "new-day transition");
 ExpectPause(Pause(time: 2510), false, PauseReason.None, "forced pass-out window");
 ExpectPause(Pause(festival: true), false, PauseReason.None, "festival automation");
 ExpectPause(Pause(connections: 1), false, PauseReason.None, "client handshake");
-ExpectPause(Pause(connections: 2), false, PauseReason.None, "all connected-client pause state is delegated upstream");
+ExpectPause(Pause(connections: 2), false, PauseReason.None, "connected players never trigger a global pause");
 ExpectPause(Pause(countKnown: false), false, PauseReason.None, "unknown server connection state");
 ExpectPause(Pause(enabled: false), false, PauseReason.None, "auto pause disabled");
 ExpectPause(Pause(server: false), false, PauseReason.None, "non-server game");
@@ -1063,5 +1063,6 @@ finally
     if (Directory.Exists(atomicDir))
         Directory.Delete(atomicDir, true);
 }
+MenuClockPolicyTests.Run();
 FarmhandOwnershipBridgeTests.Run();
 Console.WriteLine("control command outcome branch tests passed");

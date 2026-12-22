@@ -407,6 +407,8 @@ public sealed class HostControlStatus
     public bool ManualControl { get; set; }
     public bool Paused { get; set; }
     public string PauseReason { get; set; } = "None";
+    public bool MenuClockPauseAvailable { get; set; }
+    public bool MenuClockPaused { get; set; }
     public bool HostVisible { get; set; }
     public bool DisplayFarmer { get; set; }
     public bool FarmerHidden { get; set; }

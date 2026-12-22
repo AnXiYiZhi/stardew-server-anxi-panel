@@ -24,7 +24,7 @@ func legacy125RuntimeManifest() (sjconfig.RuntimeStackManifest, error) {
 	if err := json.Unmarshal(raw, &fixture); err != nil {
 		return fixture, err
 	}
-	fixture.StackVersion = "junimo-1.5.0-preview.125_auth-1.5.0-anxi.2_game-16826371_sdk-20939719_smapi-4.5.2_control-0.3.9"
+	fixture.StackVersion = "junimo-1.5.0-preview.125_auth-1.5.0-anxi.2_game-16826371_sdk-20939719_smapi-4.5.2_control-" + fixture.Control.Version
 	serverImages := []string{}
 	for _, ref := range current.Server.Images {
 		serverImages = append(serverImages, strings.TrimSuffix(ref, ":1.5.0-preview.140")+":1.5.0-preview.125")

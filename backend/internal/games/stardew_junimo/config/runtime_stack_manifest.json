@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "stackVersion": "junimo-1.5.0-preview.140_auth-1.5.0-preview.140-anxi.1_game-16826371_sdk-20939719_smapi-4.5.2-ec5447482be0_control-0.3.9",
+  "stackVersion": "junimo-1.5.0-preview.140_auth-1.5.0-preview.140-anxi.1_game-16826371_sdk-20939719_smapi-4.5.2-ec5447482be0_control-0.3.10",
   "channel": "preview",
   "minimumPanelVersion": "0.3.2",
   "runtimeUpdatePolicy": "required",
@@ -116,13 +116,14 @@
     ]
   },
   "controlMod": {
-    "version": "0.3.9",
-    "dllSha256": "980c08d7e0cf5eb389fafa232a09120998a4ea46241221d6f5f2f345e8dc20f8",
+    "version": "0.3.10",
+    "dllSha256": "3c59c047b243ae4f3f698b61b856a9c34d998504c027632a8426bc91290beb03",
     "commandResultVersion": 1
   },
   "status": "recommended",
   "releaseNotes": [
     "新建实例默认使用固定 Junimo .140 与正式配套 Auth；SMAPI 使用该镜像内置的 patched 构建并逐文件核验。既有世界仍须经更新中心确认精确范围后迁移。",
+    "Control 0.3.10 在自动托管时按在线玩家的菜单状态停表。主机不参与，至少一名玩家在场且全员打开背包、箱子等菜单时暂停，任一人关菜单就恢复。客户端无需安装 Mod，服务器仍处理联机和过夜。",
     "Control 0.3.9 通过 Junimo 角色归属生命周期释放 .140 角色，并在精确 GameLoop.Saved 前核验持久化；识别新版活动暂停与睡眠请求锁，禁止日切后的重复睡眠，保留 .125 和手动控制兼容。",
     "Control 0.3.8 在 Junimo 完成 !login 认证后、向其他客户端转发聊天前精确丢弃登录凭据消息；统一密码、角色独立密码、首次认领、失败次数、超时、隔离与传送继续复用原认证流程，补丁不可用时 Panel 启动门禁会停止服务器。",
     "Control 0.3.7 为面板新建存档增加事务绑定的农场山洞三态选择：可保留原版德米特里厄斯事件，或在首个存档内幂等启用果蝠洞/蘑菇洞；蘑菇设施、caveChoice 与事件 65 均由运行时和持久存档门禁复核。",

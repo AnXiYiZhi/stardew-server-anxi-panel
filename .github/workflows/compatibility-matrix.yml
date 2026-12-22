@@ -38,6 +38,14 @@ jobs:
         run: |
           python scripts/compatibility_matrix.py validate backend/internal/games/stardew_junimo/config/runtime_stack_manifest.json
           python -m unittest discover -s scripts/tests -p 'test_compatibility_matrix.py'
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - name: Control mod contract tests
+        working-directory: backend/internal/games/stardew_junimo/embedded/smapi-mod-contract-tests
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: dotnet run --configuration Release
       - name: Backend tests
         working-directory: backend
         run: go test ./...

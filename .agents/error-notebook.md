@@ -22,6 +22,7 @@
 - Windows pwsh7。0.8.3 路径差异查询使用了本机未抓取的 `v0.8.2`，`git diff` 退出 128。以正式 Release 已核验的 peeled commit `4ad902f553782f0dfda7b4bd1b92823e809bea32` 核对同一范围。发布差异查询前先确认旧引用已解析，缺本地 tag 时使用经远端核验的完整提交。
 
   最近复发（2026-11-16，Windows pwsh7，远程安装只读排查）。本地缺少 `v0.8.1` tag，`git grep` 退出 128。用发布记录核验的完整提交执行 `git rev-parse --verify --quiet '<commit>^{commit}'` 后，读取同一历史源码成功。已在 `AGENTS.md` 增加引用预检，适用于查阅和比较历史源码。
+  最近复发（2026-12-22，Windows pwsh7，菜单停表回归）。本机未抓取 `v0.8.5`，直接解析 `v0.8.5^{}` 报未知 revision（Git 128）。先用 `git tag --list` 与 `git ls-remote --tags origin 'refs/tags/v0.8.5*'` 核对远端 annotated tag 和 peeled commit，再用 `git rev-parse --verify --quiet '<完整提交>^{commit}'` 核对本地对象后读取 Control 0.3.9。历史夹具同样先验证精确提交，不能根据发布版本推断本地 tag 已存在。
 - Windows pwsh7/Docker Desktop。0.8.3 只读 Steam 游戏夹具导出首轮比较了清单的大写 MD5 与 Python `hexdigest()` 的小写输出，核验退出 1。对照生产校验契约统一为小写，保留首轮产物并仅重导同一固定清单，复核全部游戏文件和 SDK，原测试卷保持只读。适用于从 Steam 构建清单生成的夹具校验。
 - Windows pwsh7/DinD。0.8.3 冷安装在任务终态后查 Docker 历史 start 事件返回空，夹具又误将坏备份文件路径当成 `/api/jobs` 摘要字段。读取同一已受理 job 的阶段日志，结合实际卷内哈希、stamp 和安装标记核对冷安装与拒绝位置。安装阶段应以同一任务日志及文件结果交叉验证，原安装请求未重放。
 - Windows Codex Shell。将已归档的 0.8.3 夹具按计算后的 `Remove-Item` 目标清理时，命令在启动前被策略拒绝。以归档和工作副本 SHA256 相等的六个确切文件路径执行 `apply_patch` 删除，保留归档。精确文件清理优先提交字面路径，遇启动拦截先核对是否实际执行。
@@ -169,6 +170,7 @@
   最近补充（2026-10-29，native OCI导入metadata）：一次已成功的073 cache load后，原postcheck只在固定synthetic unhealthy073的Parent/Descriptor表示失败。原artifact index的3项annotations与导入后逐项相等，原Parent精确指向healthy root而导入后为null；Config/RootFS/ID/全部aliases及其它字段保持。来源以固定Engine源码、原fullinspect、原archive与实际postinspect的精确proof闭合，原rawExact=false、原failed/native load原样保存；新finish073仅0load只读接收。仅此固定对象/两表示差异可接收，不能忽略整个metadata、把摘要当fullinspect基线、重load或把rawExact改true。
 - 最近补充（2026-10-28，Docker进程探针）：docker top -eo args缺PID列而exit1；真实默认列已支持，改bare docker top并仅在内存判断SteamCMD，不打印或落盘可能含密码的完整参数。另误将原世界server名用于fresh daemon，inspect返回不存在；先枚举该专属daemon真实容器并核归属，再以确切名称读取，不能跨夹具套名称。原两个Steam任务终态和新请求ID独立保留，不因诊断失败重发动作。
 - 2026-12-22 最近复发（Windows，pwsh 7，Docker Desktop）隔离 DinD 的只读进程检查省去了 PID 列，`docker top` 报 `Couldn’t find PID field`，退出 1。原因是 Docker 需要 PID 翻译容器进程。已核对原容器身份后使用 `docker top <name> -eo pid,comm,etime,state,pcpu`，只输出任务内进程名和运行时长等安全字段，原测试继续运行。已将列约束纳入 AGENTS.md，适用于自定义进程视图。
+  同日补充（菜单时钟回归，Windows pwsh 7）。只读 `docker top <name> -eo comm` 缺 PID，退出 1。对同一已核标签、状态的容器改用 `-eo pid,comm`，仅按进程名汇总，保留原 Go 测试 session。临时探针也须先按 AGENTS.md 核对 PID 列，不能因日志缓冲重跑测试。
 - 最近补充（2026-10-28，证据路径与检索复发）：递归库存混入合成loader测试副本并截断、读取尚未生成的候选identity，以及猜测handler/目录/attempt名称，均停止在只读阶段。对rg --files结果先按精确父目录过滤并限总量，契约声明不代表文件存在；先Test-Path、读取当前runner的真实receipt路径。含源码引号的模式改纯函数/错误码标识符定位后短段读取，继续强制既有AGENTS库存/引号/退出码规则，不以有效前项遮盖后项错误。
 
   最近复发/补充（2026-11-04，pwsh7/只读检索）：在frontend工作目录查询backend，以及 `rg --files scripts internal`、猜测不存在的 saves_handlers.go，均exit2且零业务写入。改完整捕获真实库存及退出码后在内存限量，已确认叶子先Test-Path；重复规则落实为忽略目录的 search-confirmed-file.ps1（workspace containment、唯一库存成员、现存叶子和单文件literal rg守卫），不再靠猜路径。080探测的只读投影又先索引可空Labels，随后把current.images keyed object与base无images误当同一数组，均在API前失败；先键/类型/存在性，再取current.images.panel.archive真实FileRef，并逐项核SHA。沿用既有库存、typed ABI与退出码规则，原失败保留。
@@ -354,6 +356,7 @@
 - 续验夹具复位补充（2026-10-26）：将本任务Panel复位072后残留已结束的073 apply-status，使旧UI没有升级按钮；先证明无新apply/活跃helper/job，再归档旧夹具状态，不能当作真实升级缺陷。scoped apply会把PANEL_IMAGE固定为裸sha256 ID，复位守卫不能只允许tag；两次守卫失败均在目标改写前停止，读取实际非敏感image字段后精确匹配。旧072不认识已结束的新格式junimo-update/junimo140-group记录时，start500且未接受job；只在两服务停机、操作已终态且归档备份后移出这些测试元数据，随后独立启动。以上仅为本任务夹具复位，不是升级证明。
 - 续验 ZIP/镜像探针补充（2026-10-26）：导出ZIP同时含 `<save>/` 目录和 `<save>/<save>` 文件，Path.name把二者同名导致测试断言失败；备份恢复与Mod开关已成功，先检查原响应/归档，仅对非目录条目校验文件字节，续接尚未发送的start。实际start随后发现140无passwd的产品兼容问题，保留失败job，不重放。诊断曾猜错服务器tag并触发EOF拉取；此后所有本地镜像探针必须从实际inspect取得精确ID，并加 `--pull never`。精确ID以UID0运行证明镜像无/etc/passwd，cat非零是该只读能力探针结果，不是应重试的执行故障。
 - 最终夹具/观察器补充（2026-10-26）：从140恢复125测试起点时只还原env/镜像/Mod、不还原正式Compose会残留140挂载契约，125实际报/root/.Xauthority权限失败。必须从真实v0.7.2导出Compose模板恢复原cont-env/cont-users挂载，复位归档独立记录，不当作升级证明。旧Panel启动时组件协调可先创建job，API500没有返回jobId也不代表全局无job；归属/无活跃job断言必须在停止Panel之前检查。一次复位辅助器先停止Panel才发现活跃job，立即恢复同一Panel，由原任务恢复逻辑收敛，不篡改job终态；最终原start在正式Compose恢复后成功。只读SQLite探针payload允许NULL，先归一为{}再解析。
+  2026-12-22 补充（pwsh 7，Docker Desktop，Control 回归）。`.125` 隔离游戏副本沿用了 `.140` 夹具的 `USER_ID/GROUP_ID=1000`，旧镜像仍以 `/root` 为 HOME，启动在 `touch /root/.Xauthority` 权限检查退出 1。按正式 v0.7.2 Compose 与已核验 digest 的镜像默认 UID/GID 重新创建该副本后游戏和时钟补丁正常加载。跨版本测试先核验目标镜像的用户、HOME 与挂载，不能套用相邻版本参数，此处只验证独立 Control 兼容性。
 - 最终浏览器/隐私补充（2026-10-26）：Panel重启后API/初始化/身份/操作均通过，但观察器误导航根路由并等待仅实例页存在的版本按钮而超时；使用已验证精确 `/instances/stardew/overview` 重新导航、读取fresh DOM并只读续验成功，未重复restart。私有JSON检索不能因文件名带private而输出整行长对象；禁止对private证据宽模式rg，须按已知JSON契约投影布尔/计数/状态，诊断日志也仅投影必要错误字段，不输出存档/角色标识。
 - 跨仓库换行补充（2026-10-26）：Auth补丁说明被误套主仓CRLF恢复规则，git提示CRLF将替换LF；读取Auth自身.gitattributes/.editorconfig后确认该仓全部文本工作树必须LF，按单文件恢复LF并核对忽略行尾后的语义不变。跨仓库文档不得复用主仓行尾假设，先读各仓策略，UTF-8无BOM保持。
 
@@ -3505,6 +3508,7 @@
 - 症状 / 退出码：curl 因服务仍在启动返回 7，但随后的 `docker logs` 成功把 `$LASTEXITCODE` 改成 0，整个门禁错误地以 0 结束并输出后续 ready 文案。
 - 根因：PowerShell 的 `$LASTEXITCODE` 始终反映最近一个原生命令，不会自动保存触发失败分支的原始值。
 - 正确做法：紧跟被测命令写 `$probeCode = $LASTEXITCODE`；诊断完成后 `exit $probeCode`。长启动组件先做有上限 readiness 轮询，不能启动后立即单次探针。
+  最近补充（2026-12-22，Windows pwsh7 / Docker Desktop）。60 TPS 游戏副本重启时 `/status` 已返回 200，游戏仍停在第 0 帧，单次就绪断言退出 1。对原容器改用 140 秒有界只读轮询，同时检查目标日、在线与空服状态、Control 自动模式和探针帧，确认第 3 天已恢复后才连接客户端。测试服务器启动或重启要等业务就绪，不能单用 HTTP 成功代替。
 - 预防检查：任何“失败后打印 logs/inspect 再退出”的分支先把原始退出码存入任务专属变量。
 - 最近复发/补充：2026-08-13 监看 DinD 中正在构建的 conversion source 镜像时，直接把可能不存在的 `docker image inspect` 输出跨两个 `docker exec` 管给 `jq`；inspect 尚未成功，jq 仍产生 `{id:null}`，整条只读命令退出 1。可选状态探针必须先单独 inspect 并保存退出码：不存在只报告“仍在构建”，成功后才解析完整 JSON，不能让下游解析器把空输入变成看似结构化的假状态。
 - 适用范围：Docker/curl/npm/go 等原生命令的 PowerShell 门禁与故障诊断。
@@ -4938,6 +4942,7 @@
 - 正确做法：先只读确认 Xvnc 实际监听 `/tmp/vnc.sock`，再在容器内用 `nc -U` 执行最小 RFB 客户端；独立游戏客户端必须挂任务专属空 Mods volume，只加载测试所需 client helper。方向键验证要跨多个 tick/至少约 2 秒采样，不能以单帧坐标变化作为输入结论。
 - 预防检查：新增真实容器 E2E 前先投影进程 argv、socket 类型、mount 与 Mods 清单；VNC、HTTP、Docker socket 均不得凭常用端口猜入口，客户端/服务端即使共用游戏镜像也必须显式隔离 Mod 边界。
 - 适用范围：JunimoServer VNC、真实客户端联机、Control F9/F10 与自动睡眠 Docker integration。
+  最近补充（2026-12-22，Windows pwsh7 / Docker Desktop，Junimo .140 菜单停表夹具）。`POST /farmhands/select` 返回 200 早于建角菜单就绪，紧接着定制返回业务失败（夹具退出 1）。核对同一角色的 `/character` 确认尚未设置后，增加 `/wait/character` 和当前表单断言，仅续接定制及确认。另一次由默认 root 写入测试容器 `/tmp` 的指令无法被 UID 1000 的游戏删除，客户端采样停滞并报 `UnauthorizedAccessException`（夹具退出 1）。核对同一指令内容和属主后仅修正其属主，后续按采样文件的实测 UID/GID 以 `docker exec --user 1000:1000` 原子投递。适用于隔离游戏客户端和同类异步输入探针，恢复前先核验原请求与游戏帧进度。
 
 ## 2026-08-16：PowerShell 中给 Docker `--mount` 的 Windows 路径保留了单引号
 

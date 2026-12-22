@@ -29,6 +29,7 @@ public sealed class ModEntry : Mod
     private readonly HostFarmhousePreservationPatch hostFarmhousePreservationPatch = new();
     private HostAutomationBridge? hostAutomationBridge;
     private HostSleepSafetyPatch? hostSleepSafetyPatch;
+    private MenuClockPausePatch? menuClockPause;
     private HostBedIntegrity? hostBedIntegrity;
     private RolePasswordPolicy playerAuthPolicy = RolePasswordPolicy.Parse(null, null, null, null, null);
     private readonly WarpHomeBridge warpHomeBridge = new();
@@ -162,6 +163,11 @@ public sealed class ModEntry : Mod
             hostSleepSafetyPatch!.Initialize(ModManifest.UniqueID, Monitor);
             loginChatPrivacyPatch.Initialize(ModManifest.UniqueID, Monitor);
             passwordBridge.Initialize(Monitor);
+            if (initConfig?.AutoPause != false)
+            {
+                menuClockPause = new MenuClockPausePatch(hostAutomationBridge, passwordBridge, Monitor);
+                menuClockPause.Initialize(ModManifest.UniqueID);
+            }
             playerAuthPolicy = RolePasswordPolicy.LoadFromEnvironment(controlDir);
             rolePasswordPatch.Initialize(
                 ModManifest.UniqueID,
@@ -273,9 +279,9 @@ public sealed class ModEntry : Mod
 
     private void OnUpdateTicking(object? sender, UpdateTickingEventArgs e)
     {
+        menuClockPause?.BeginTick();
         RefreshHostControlState();
-        // Keep the clock paused throughout the game update. The post-update pass below
-        // then corrects JunimoServer if it overwrites IsPaused using a stale farmhand.
+        // World pause correction is reserved for the legacy idle and manual modes.
         ApplyPauseCorrectionSafely();
     }
 
@@ -433,6 +439,8 @@ public sealed class ModEntry : Mod
             ManualControl = lease.Mode == HostControlMode.Manual,
             Paused = Context.IsWorldReady && Game1.netWorldState?.Value?.IsPaused == true,
             PauseReason = lastForcedPauseReason.ToString(),
+            MenuClockPauseAvailable = menuClockPause?.Available == true,
+            MenuClockPaused = menuClockPause?.PausedThisTick == true,
             HostVisible = hostVisible,
             DisplayFarmer = displayFarmer,
             FarmerHidden = farmerHidden,

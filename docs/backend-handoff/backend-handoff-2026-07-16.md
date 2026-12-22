@@ -1,3 +1,11 @@
+## 2026-12-22 全员菜单停表与旧死锁回归
+
+- `embedded/smapi-mod-src/MenuClockPausePatch.cs` 只挂 `Game1.UpdateGameClock(GameTime)`。核对游戏构建 16826371 的 `Farmer.Update` 和 `initNetFields` 后确认，`hasMenuOpen` 由客户端当前菜单独立同步。真实开背包时服务端观察到菜单位为真、请求暂停位为假。旧 `PausePolicy` 保持原职责，不能给它加回在线写全局暂停的分支。
+- `MenuClockPolicy.cs` 每次重算已自定义且认证完成的在线玩家。只有非空、全员开菜单才跳过本次时钟更新。主机、正在离线的玩家、创建角色和登录大厅不参与。F9、读档、主机活动与日切优先放行。认证信息未知或异常时继续原版时钟，旧的暂停结果只作为诊断。
+- `ModEntry.cs`、`ControlContract.cs`、`web/instance_ui_status.go` 将补丁可用性和该帧是否停表投影到 `statusSource.hostControl`。全局 `paused` 沿用原义。`smapi-mod` 与源 manifest、`config/runtime_stack_manifest.json` 同步至 0.3.10。历史整组迁移夹具可固定读取正式 0.3.8 或 0.3.9，默认使用当前嵌入版本。
+- 在 `embedded/smapi-mod-contract-tests` 使用 .NET 10 SDK、`DOTNET_ROLL_FORWARD=Major` 运行 `dotnet run --configuration Release`。`MenuClockPolicyTests` 枚举 0 至 8 人共 1,022 种主机和玩家菜单组合，并测认证未知、F9、过渡和昏倒边界。实际程序集编译需只读游戏目录，指定 `GamePath` 并关闭 Mod 自动部署。兼容性 CI 跑纯契约，不能代替真实联机。
+- `.140` 隔离实机已覆盖三档 TPS、三人轮流关闭、突然断线、跨地图、过夜、空服和暂停中放行新玩家。下次升级游戏或 Junimo 时，先复核独立菜单同步和时钟签名，再按镜像文档复验。部署后检查运行中的 `options.json.controlModVersion`，不能只看磁盘上的 DLL。
+
 ## 2026-12-22 审查整改后端接手
 
 1. `cmd/panel/main.go` 把同一升级服务交给 Web 和任务管理器。切换时共享写入锁覆盖 HTTP 处理和后台任务终态。助手持有独立执行锁，等待已受理写入完成，确认停止后用 `internal/storage/backup.go` 创建最终快照。`internal/updater/cutover.go`、`apply_helper.go` 和 `deploy/migrate-fnos.sh` 处理切换、验收和回退。不要把拉取前的在线副本当作最终回滚点。

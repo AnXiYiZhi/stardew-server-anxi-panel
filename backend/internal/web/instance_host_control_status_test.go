@@ -14,7 +14,7 @@ import (
 	"github.com/anxi-panel/stardew-server-anxi-panel/backend/internal/storage"
 )
 
-func TestInstanceStateProjectsHostBedAndManualControl(t *testing.T) {
+func TestInstanceStateProjectsHostBedAndClockControl(t *testing.T) {
 	fake := fakeDockerService{psResult: paneldocker.ComposePsResult{Services: []paneldocker.ComposeService{{
 		Service: "server", State: "running", Status: "Up 1 minute",
 	}}}}
@@ -57,5 +57,22 @@ func TestInstanceStateProjectsHostBedAndManualControl(t *testing.T) {
 	if control.Mode != "manual" || control.AutomationEnabled || !control.ManualControl || control.Paused ||
 		control.HostVisible || control.DisplayFarmer || !control.FarmerHidden || !control.VisibilityConsistent {
 		t.Fatalf("host manual/visibility state was not projected atomically: %+v", control)
+	}
+	if control.MenuClockPauseAvailable || control.MenuClockPaused {
+		t.Fatal("a legacy status without a clock hook must not report a menu pause")
+	}
+
+	clock := []byte(`{"state":"save-loaded","hostControl":{"mode":"automation","automationEnabled":true,"paused":false,"pauseReason":"None","menuClockPauseAvailable":true,"menuClockPaused":true,"connectedClients":2}}`)
+	if err := os.WriteFile(filepath.Join(controlDir, "status.json"), clock, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	response, _ = doJSON(t, handler, http.MethodGet, "/api/instances/stardew/state", nil, adminCookie)
+	body.StatusSource = controlStatusSnapshot{}
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil {
+		t.Fatalf("read menu clock status: %d", response.Code)
+	}
+	control = body.StatusSource.HostControl
+	if !control.MenuClockPauseAvailable || !control.MenuClockPaused || control.Paused || control.PauseReason != "None" {
+		t.Fatalf("menu clock pause must be independent of world pause: %+v", control)
 	}
 }

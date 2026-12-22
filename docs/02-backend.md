@@ -1779,9 +1779,13 @@ API：`GET /api/instances/:id/mods/nexus/search?q=关键词`，`requireAuth`（�
 
 测试覆盖（`backend/internal/games/stardew_junimo/nexus_test.go`）：无 Key 数字 ID 走 GraphQL v2 `gameId + modId` 且不带 `apikey` 头、关键词路径在无 Key 时仍能正常工作、空 query、ID 查询结果解析、关键词搜索结果解析、结果数量上限裁剪、非 2xx 状态码映射、GraphQL 鉴权失败映射、API Key 不泄露、`UpdateKeys`/`NexusModID` 解析与 `installed` 匹配，以及本地已安装 Mod 元数据补全和 sidecar 缓存。
 
-### 单人菜单暂停
+### 全员打开菜单时暂停游戏时钟
 
-`StardewAnxiPanel.Control` SMAPI mod 支持真人玩家菜单暂停。当前逻辑仍在 Junimo 服务端读取远端 `Farmer.hasMenuOpen || Farmer.requestingTimePause` 来触发背包/菜单暂停；实测服务端能通过该字段看到背包打开。AUTOPAUSE-7 的规则是：只有 1 个真人玩家时，该玩家打开菜单即暂停；有 2 个及以上真人玩家时，必须所有真人玩家都打开菜单才暂停，避免单个玩家翻背包影响其他正在行动的人。时钟控制沿用 AUTOPAUSE-6 参考 `Pause Time in Multiplayer` 的 1.6 分支做法，不再靠 `IsTimePaused/pauseTime` 维持暂停，而是在 `UpdateTicking` 中保存 `Game1.gameTimeInterval` 并写入 `-100` 哨兵冻结时钟；关闭背包后发现哨兵则恢复保存的 interval，同时清理旧版本可能残留的 `Game1.netWorldState.Value.IsTimePaused`、`Game1.netWorldState.Value.IsPaused`、`Game1.isTimePaused` 和 `Game1.pauseTime`。如果暂停 tick 中抛异常，mod 会先释放时钟，避免再次永久卡住。
+Control 0.3.10 在 Junimo 自动托管且 `autoPause` 开启时检查在线农场助手。至少一名玩家已进入游戏且所有人同时打开菜单，服务端就暂停游戏时钟。任一人关掉菜单，收到同步后的下一次时钟更新就恢复。主机、已断开的角色、捏人中的角色和未认证的大厅玩家不参与。游戏只同步 `Farmer.hasMenuOpen`，背包、箱子、商店和睡眠等待等菜单均计入，玩家无需安装 Mod。
+
+`MenuClockPausePatch` 在 `Game1.UpdateGameClock(GameTime)` 前读取 `Game1.otherFarmers`，交给每次新建的 `MenuClockPolicy` 计票。仅跳过这一次时钟推进，保留已累积的毫秒。玩家更新、网络收包、存档和就绪检查照常执行。禁止读取 `requestingTimePause` 判票，也禁止菜单逻辑写 `IsPaused`、`IsTimePaused` 或 `gameTimeInterval`。旧全局暂停会反过来维持请求位，导致关菜单后无法退出。
+
+无人时沿用 Junimo 空服策略和旧版 `PausePolicy`。F9 手动控制、自动化或认证状态未知、读档、换日、事件、主机传送和凌晨 2 点昏倒流程均放行原时钟。补丁签名不匹配或读状态抛错也放行，防止卡住世界。`status.json` 的 `hostControl.menuClockPauseAvailable` 和 `menuClockPaused` 只用于诊断，后者在每个更新开始时清空，绝不参与下一次判定。
 
 ## 安全要求
 

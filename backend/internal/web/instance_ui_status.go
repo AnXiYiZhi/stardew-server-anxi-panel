@@ -35,18 +35,20 @@ type controlHostBedSnapshot struct {
 	Repaired          bool   `json:"repaired"`
 }
 type controlHostControlSnapshot struct {
-	Mode                 string  `json:"mode"`
-	AutomationKnown      bool    `json:"automationKnown"`
-	AutomationEnabled    bool    `json:"automationEnabled"`
-	ManualControl        bool    `json:"manualControl"`
-	Paused               bool    `json:"paused"`
-	PauseReason          string  `json:"pauseReason"`
-	HostVisible          bool    `json:"hostVisible"`
-	DisplayFarmer        bool    `json:"displayFarmer"`
-	FarmerHidden         bool    `json:"farmerHidden"`
-	VisibilityConsistent bool    `json:"visibilityConsistent"`
-	ConnectedClients     *int    `json:"connectedClients,omitempty"`
-	ManualLeaseExpiresAt *string `json:"manualLeaseExpiresAt,omitempty"`
+	Mode                    string  `json:"mode"`
+	AutomationKnown         bool    `json:"automationKnown"`
+	AutomationEnabled       bool    `json:"automationEnabled"`
+	ManualControl           bool    `json:"manualControl"`
+	Paused                  bool    `json:"paused"`
+	PauseReason             string  `json:"pauseReason"`
+	MenuClockPauseAvailable bool    `json:"menuClockPauseAvailable"`
+	MenuClockPaused         bool    `json:"menuClockPaused"`
+	HostVisible             bool    `json:"hostVisible"`
+	DisplayFarmer           bool    `json:"displayFarmer"`
+	FarmerHidden            bool    `json:"farmerHidden"`
+	VisibilityConsistent    bool    `json:"visibilityConsistent"`
+	ConnectedClients        *int    `json:"connectedClients,omitempty"`
+	ManualLeaseExpiresAt    *string `json:"manualLeaseExpiresAt,omitempty"`
 }
 type controlPlayersSnapshot struct {
 	SaveID    string `json:"saveId"`

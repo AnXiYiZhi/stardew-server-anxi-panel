@@ -122,16 +122,21 @@ func sjUpdateRealGroupEnv(dir, volume, identity, apiPort string) error {
 
 func sjRealGroupSourceControl(t *testing.T, ctx context.Context, repo, version string) ([]byte, []byte) {
 	t.Helper()
-	if version == "0.3.9" {
-		return smapiModManifest, smapiModDLL
+	var commit, ref string
+	switch version {
+	case "0.3.8":
+		commit = "c8ec1db143e451b458c158bc63c7c9f38fffc834"
+		ref = "v0.7.2"
+	case "0.3.9":
+		// Fixed v0.8.5 source. A local checkout may lack the annotated tag.
+		commit = "1bcc13b4fa5a25e0d01ca6e5b7b5304d8b02a115"
+		ref = commit
+	default:
+		t.Fatal("unknown historical Control version")
 	}
-	if version != "0.3.8" {
-		t.Fatal("unknown isolated source Control version")
-	}
-	const commit = "c8ec1db143e451b458c158bc63c7c9f38fffc834"
-	resolved, err := exec.CommandContext(ctx, "git", "-C", repo, "rev-parse", "v0.7.2^{}").Output()
+	resolved, err := exec.CommandContext(ctx, "git", "-C", repo, "rev-parse", "--verify", "--quiet", ref+"^{commit}").Output()
 	if err != nil || strings.TrimSpace(string(resolved)) != commit {
-		t.Fatal("formal source tag does not match fixed v0.7.2 commit", err)
+		t.Fatal("formal source does not match the pinned Control commit", err)
 	}
 	read := func(name string) []byte {
 		raw, err := exec.CommandContext(ctx, "git", "-C", repo, "show", commit+":backend/internal/games/stardew_junimo/embedded/smapi-mod/"+name).Output()
@@ -148,7 +153,7 @@ func sjRealGroupSourceControl(t *testing.T, ctx context.Context, repo, version s
 	return manifest, dll
 }
 
-func sjWaitRealGroupSource038(ctx context.Context, driver *Driver, client *paneldocker.Client, instance registry.Instance, imageID string) error {
+func sjWaitRealGroupSourceControl(ctx context.Context, driver *Driver, client *paneldocker.Client, instance registry.Instance, imageID, version string) error {
 	deadline := time.Now().Add(driver.runtimeUpdateServerTimeout)
 	for time.Now().Before(deadline) {
 		metadata, inspectErr := client.RuntimeServiceInspect(ctx, instance.DataDir, filepath.Base(instance.DataDir), "server")
@@ -157,7 +162,7 @@ func sjWaitRealGroupSource038(ctx context.Context, driver *Driver, client *panel
 		}
 		raw, readErr := os.ReadFile(filepath.Join(controlDir(instance.DataDir), "options.json"))
 		var options struct{ ControlModVersion string }
-		controlReady := readErr == nil && json.Unmarshal(raw, &options) == nil && options.ControlModVersion == "0.3.8" && commandResultSupported(instance.DataDir)
+		controlReady := readErr == nil && json.Unmarshal(raw, &options) == nil && options.ControlModVersion == version && commandResultSupported(instance.DataDir)
 		state := readSMAPIStatus(instance.DataDir)
 		if inspectErr == nil && metadata.State == "running" && (metadata.Health == "" || metadata.Health == "healthy") && controlReady && (state == "launched" || state == "save-loaded") && client.RuntimeServerHealth(ctx, instance.DataDir, filepath.Base(instance.DataDir)) == nil && runtimeInfoContractReady(ctx, client, instance.DataDir, "1.5.0-preview.125") {
 			return nil
@@ -189,9 +194,13 @@ func TestJunimo140SharedGroupRealRunningStoppedAndColdOptIn(t *testing.T) {
 	if scenario != "success" && scenario != "rollback" && scenario != "recovery" {
 		t.Fatal("unknown isolated group test scenario")
 	}
+	current, err := sjconfig.BuiltInRuntimeStackManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
 	sourceControl := os.Getenv("ANXI_REAL_JUNIMO140_GROUP_SOURCE_CONTROL")
 	if sourceControl == "" {
-		sourceControl = "0.3.9"
+		sourceControl = current.Control.Version
 	}
 	timeout := 15 * time.Minute
 	if webMode || fullStackWeb {
@@ -212,7 +221,10 @@ func TestJunimo140SharedGroupRealRunningStoppedAndColdOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sourceControlManifest, sourceControlDLL := sjRealGroupSourceControl(t, ctx, repo, sourceControl)
+	sourceControlManifest, sourceControlDLL := smapiModManifest, smapiModDLL
+	if sourceControl != current.Control.Version {
+		sourceControlManifest, sourceControlDLL = sjRealGroupSourceControl(t, ctx, repo, sourceControl)
+	}
 	sourceControlHash := sha256.Sum256(sourceControlDLL)
 	baseline := filepath.Join(repo, "tmp", "junimo140-20261015", "house-bed-matrix-v1", "baseline.tar")
 	if info, err := os.Lstat(baseline); err != nil || !info.Mode().IsRegular() {
@@ -472,8 +484,8 @@ func TestJunimo140SharedGroupRealRunningStoppedAndColdOptIn(t *testing.T) {
 	}
 	manifest := runtimeUpdateRecoveryManifest{SchemaVersion: 4, Project: primaryProject, Target: RuntimeUpdateSelectedPair{Server: RuntimeUpdateSelectedImage{Image: sourceRef, ImageID: sourceImage.ID, Digest: sourceImage.Digest}}, TargetServerVersion: "1.5.0-preview.125"}
 	var sourceReadyErr error
-	if sourceControl == "0.3.8" {
-		sourceReadyErr = sjWaitRealGroupSource038(ctx, driver, client, primary, sourceImage.ID)
+	if sourceControl != current.Control.Version {
+		sourceReadyErr = sjWaitRealGroupSourceControl(ctx, driver, client, primary, sourceImage.ID, sourceControl)
 	} else {
 		sourceReadyErr = driver.verifyRuntimeTarget(ctx, client, primary, manifest)
 	}
@@ -523,7 +535,7 @@ func TestJunimo140SharedGroupRealRunningStoppedAndColdOptIn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target.StackVersion = "local-test-junimo140-shared-control039"
+	target.StackVersion = "local-test-junimo140-shared-control-" + current.Control.Version
 	target.Server.Tag = "1.5.0-preview.140"
 	target.Server.Images = []string{targetRef}
 	target.Server.TrustedCandidates = []string{targetRef}
