@@ -1,6 +1,6 @@
 ---
 layout: home
-release: v0.8.6
+release: v0.8.7
 heroInviteCard: true
 heroCommunityCard: true
 
@@ -33,7 +33,7 @@ features:
     link: /handbook/
     linkText: 查看深度文档
   - title: 版本更新日志
-    details: v0.8.6 修复多人开菜单时的暂停与恢复问题，加强存档、备份和升级保护。
+    details: v0.8.7 分开显示面板和游戏组件的更新状态，确认前可查看受影响的世界。
     link: /changelog
     linkText: 查看更新日志
   - title: 常见问题
@@ -46,7 +46,7 @@ features:
   <div>
     <span class="home-note-kicker">CURRENT RELEASE</span>
     <strong>{{ $frontmatter.release }}</strong>
-    <p>在线玩家全开菜单就暂停时间，任意一人关闭就恢复。主机不计入，玩家无需安装 Mod。升级后请按提示重启游戏服务器，加载 Control 0.3.10。</p>
+    <p>更新中心分开显示面板和游戏组件。先检查哪些世界需要升级、哪些会重启，确认后再开始。检查范围不会停服。</p>
   </div>
   <a href="./changelog">查看本次更新 <span aria-hidden="true">→</span></a>
 </section>
