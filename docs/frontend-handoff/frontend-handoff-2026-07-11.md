@@ -1,3 +1,9 @@
+## 2026-12-22 v0.8.6 发布与官网接手
+
+- [候选 51045849211](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211) 用时 27 分 11 秒，[正式提升 51051557221](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221) 用时 1 分 38 秒。三仓版本与 `latest` 共用 `sha256:03922953d6a8f471f010a096e9e8d66ba0e3558d43cd617f6e465c1d4092ee27`。 发布无失败重试。已通过生产前端、桌面和手机回档、官网构建、0.8.5 Web 升级和回滚。独立最老版本步骤跳过，26 项专项没有单独候选回执，按所有者签核记录。完整门禁与资源清理见[发布记录](../09-image-build.md)。
+- [GitHub 更新说明](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.6) 和[官网更新日志](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 已上线，面板读取的改动清单已同步。README、当前部署命令、更新入口、服务器控制和 Mod/存档手册随 [Pages 51052128703](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51052128703) 发布。线上 11 页 HTTP 和正文检查通过，已核对安装脚本下载。此次未做桌面 UI 操作。
+- 后续排查重连先核对本次更新 ID。Nexus 扩展用户需加载 0.1.9 并刷新面板和 Nexus 网页。全员菜单暂停依赖服务端 Control 0.3.10，玩家无需安装客户端 Mod。官网维护流程见[文档门户](../11-docs-portal.md)。
+
 ## 2026-12-22 前端审查整改接手
 
 - `PanelUpdateProvider.tsx`、`panel-update-machine.ts` 与 `api.ts` 绑定本次升级身份，未收到响应时不采信上一次终态。预检 GET 失败后有限重试，手动“重新检查”也只读状态。回归入口是 `npm --prefix frontend run test:upgrade-entry`，其中 `test-panel-recovery.mjs` 使用 Chrome 和模拟接口覆盖请求断线、陈旧记录、503、自恢复与手动继续。

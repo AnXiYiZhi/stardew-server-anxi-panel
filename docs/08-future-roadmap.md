@@ -1,3 +1,9 @@
+## 2026-12-22 v0.8.6 已发布
+
+- [x] [v0.8.6](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.6) 发布审查整改 01–32 和全员菜单停表。[候选 51045849211](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211) 用时 27 分 11 秒，[正式提升 51051557221](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221) 用时 1 分 38 秒。三仓版本与 `latest` 共用 `sha256:03922953d6a8f471f010a096e9e8d66ba0e3558d43cd617f6e465c1d4092ee27`。
+- [x] 0.8.5 Web 升级与不健康回滚、前后端、运行组件和官网验证通过，未指定 0.7.3 额外步骤。所有者签核列明 26 项缺少独立候选回执。首次发布成功，矩阵与清理详见[镜像构建记录](09-image-build.md)。
+- [x] [官网更新日志](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html)、README、安装和升级说明已同步，[Pages 51052128703](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51052128703) 部署成功。生产服务器升级独立于版本发布。
+
 ## 2026-12-22 Control 0.3.10 全员菜单停表
 
 - [x] 自动托管时排除主机。至少一名已进场玩家在线且全员开菜单时停表，任何人关闭即恢复。背包、箱子等都算，无需客户端 Mod。

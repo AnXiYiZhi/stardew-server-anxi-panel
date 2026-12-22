@@ -1,5 +1,12 @@
 # 文档门户网站建设方案
 
+## 2026-12-22 v0.8.6 公开文档
+
+- [GitHub Release v0.8.6](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.6) 已公开。回读确认中文正文、升级清单和四个下载文件正确，保留 `minimumUpdaterVersion=0.7.3`、`blocked=false` 以及原有提醒和确认要求。GitHub latest 仍指向旧版准备版本。
+- [官网更新日志](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 记录全员开菜单停表、存档与玩家文件保护、多世界和升级恢复。首页、README、部署示例、更新和 FAQ 的当前版本为 0.8.6，保留历史日志与 0.8.5 上传入口修复的最低版本说明。服务器控制、Mod 与存档手册补上生效条件、扩展 0.1.9、重新导出玩家同步包和回档后的启动存档选择。
+- 文档提交 `5ed06050e62da80d14981b8b77ff0dd427895a0c` 的 [Pages 51052128703](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51052128703) 在 UTC 12:01:07–12:02:05 完成，用时 58 秒。部署 `8757272397` 回读状态为 success。执行 `npm --prefix website run docs:build`，对构建产物和线上首页、更新日志、升级指南、三份手册、三种部署示例、FAQ 与部署指南共 11 页核对可见正文、版本、命令和链接，线上均为 HTTP 200。官网快速安装页的 GitHub 下载链接返回 200，下载内容与正式 tag 中的 `deploy/run.sh` 字节摘要一致。未执行安装，也未操作桌面浏览器。
+- 官网提交的[兼容性工作流 51052128721](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51052128721) 于 UTC 12:01:07–12:09:13 通过，覆盖 Control 契约、后端、前端和隔离 Docker 集成。GitHub 公开发布页也已通过 HTTP 核对正文和官网链接。
+
 ## 2026-12-20 AnxiPanel 教程博客
 
 - 官网提交 `003a17c552b83b2ce6a4b2e87ad34684524ae529` 的 [Pages 部署](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/50608975705) 成功，UTC 09:42:14–09:42:55。官网首页与博客均返回 HTTP 200。线上 1440 和 390 宽度用「原房主 Steam64」搜索并打开老存档教程，返回列表成功。9 篇正文、25 条站内链接及 2 个锚点通过线上核对，16 个宽度无横向溢出。

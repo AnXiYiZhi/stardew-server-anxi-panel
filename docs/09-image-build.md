@@ -1,5 +1,21 @@
 # Junimo 更新替换交接 2026年10月15日
 
+## 2026-12-22 v0.8.6 正式发布
+
+[GitHub Release](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.6) 于 11:59:45 UTC 公开，ID 为 `492761289`。[官网更新日志](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 随文档提交 `5ed06050e62d` 上线。版本覆盖本页下方的 Control 0.3.10 与审查整改 01–32 两组变更。
+
+| 阶段 | 核验结果 |
+| --- | --- |
+| 主线与候选 | 从同步的 `main` 提交 `6f3fa4210cba72ed64f1b350e8200063124eab09` 构建，构建时间 `2026-12-22T11:28:08Z`。[候选 51045849211](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211) 于 11:28:08–11:55:19 UTC 首次成功，用时 27 分 11 秒。[证明 17543906326](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211/artifacts/17543906326) 内原始 JSON 的 SHA256 为 `ac6fae10cc8837affc74bb1eea68833650019917abd09cf8e6c55624d7a90d7d`。 |
+| 代码门禁 | [兼容矩阵 51045849115](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849115) 通过。相对 v0.8.5 选中远端制品、脚本、Go test/vet/build、updater 与 Docker 集成、真实 SMAPI 下载、Junimo 运行回归、前端状态及回档浏览器回归、生产构建与官网构建。Windows 候选入口校验通过。 |
+| 镜像与升级 | 全新安装、未初始化、健康、版本与重启通过。从 0.8.5 经 Web API 执行检查、预检、确认、重连，不健康目标得到 `failed_rolled_back/health_check_failed`，健康候选升级成功。覆盖 SQLite、初始化和用户、非目标资源、受控认证迁移、世界管理、Mod 接口和存档导入恢复。未指定 oldest，单独的 0.7.3 步骤跳过。 |
+| 人工签核 | [自动打标 51051037477](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051037477) 因缺少独立专项回执跳过创建标签。所有者明确批准本候选。[签核 17544975153](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221/artifacts/17544975153) 的 `checksWithoutCandidateEvidence` 如实列出全部 26 项，脱敏验收摘要 SHA256 为 `a3e4020b511a576185673f69a71be26b047bfee32cef6777a2af4e0418eb5986`。未在候选升级后的整栈复验旧世界迁移、真实 Steam 邀请码或多人暂停。此前的工作区升级和隔离联机记录仅作补充。 |
+| 正式提升 | [工作流 51051557221](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221) 于 11:58:10–11:59:48 UTC 首次成功，用时 1 分 38 秒。直接复用候选，带注释 tag 对象 `e2a9559aabd4c026492e8375dc39b893eea40a71` 指向上表构建提交。校验候选 OCI 版本、提交、构建时间，回拉 GHCR 正式镜像验证 `/health` 和 `/api/version`。 |
+| 六个镜像引用 | 唯一摘要 `sha256:03922953d6a8f471f010a096e9e8d66ba0e3558d43cd617f6e465c1d4092ee27`。Docker Hub、阿里云 ACR 和 GHCR 的 `0.8.6`、`latest` 通过发布校验，发布后另用 buildx 和 GHCR manifest HEAD 独立核对。GitHub latest Release 保持 `v0.7.3`，兼容旧版升级入口。 |
+| 故障与清理 | 候选与正式工作流均无失败重试。预期的故障回滚后已恢复，隔离升级夹具完成清理，DinD 容器与数据卷按归属移除，正式冒烟使用退出清理。安装和修复脚本四个资产的摘要与标签内 Git 对象内容一致，官网实际下载的 `run.sh` 也已比对。 |
+
+GitHub 正文与面板可读的标题、摘要、改动清单已同步，保留最低升级版本、阻断状态及原有提醒和确认要求。后续部署须等待任务完成并备份，按范围更新游戏组件。运行中的 Control 版本和暂停诊断见下节。
+
 ## 2026-12-22 Control 0.3.10 全员菜单停表专项
 
 本次输入更新服务端 Control、运行栈清单、实例状态诊断、契约测试与兼容性工作流。Junimo、Auth、SMAPI、游戏构建和数据库结构保持原版本。使用 .NET 10 SDK 编译 net6.0，实际游戏构建为 16826371。内嵌 DLL SHA256 为 `3c59c047b243ae4f3f698b61b856a9c34d998504c027632a8426bc91290beb03`。旧实例需要通过运行组件更新流程受控重启，核验运行中 `options.json.controlModVersion=0.3.10` 和自动托管下 `hostControl.menuClockPauseAvailable=true`。

@@ -1,3 +1,9 @@
+## 2026-12-22 v0.8.6 发布接手
+
+- [候选 51045849211](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51045849211) 用时 27 分 11 秒，[正式提升 51051557221](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51051557221) 用时 1 分 38 秒。三仓版本与 `latest` 共用 `sha256:03922953d6a8f471f010a096e9e8d66ba0e3558d43cd617f6e465c1d4092ee27`。 带注释 tag 对应提交 `6f3fa4210cba72ed64f1b350e8200063124eab09`。工作流均首次通过，选中运行栈和官网回归、0.8.5 真实 Web 升级与不健康回滚，未指定 0.7.3 额外升级。隔离容器与卷的清理和完整矩阵见[发布记录](../09-image-build.md)。
+- 所有者签核中列出缺少独立回执的 26 项。不要把受控 Auth 测试或本地游戏验证写作正式候选上的真实 Steam 或游戏组迁移验收。未升级生产实例。部署前等待存档和写任务完成并做独立备份，重连后核对原升级任务。
+- 更新游戏组后核验运行中的 `options.json.controlModVersion=0.3.10`，并检查 `GET /api/instances/{id}/state` 的 `statusSource.hostControl.menuClockPauseAvailable`。用两名已进场玩家验证一人开菜单继续走、两人开停表、任一关闭恢复。旧同步包需重新导出。
+
 ## 2026-12-22 全员菜单停表与旧死锁回归
 
 - `embedded/smapi-mod-src/MenuClockPausePatch.cs` 只挂 `Game1.UpdateGameClock(GameTime)`。核对游戏构建 16826371 的 `Farmer.Update` 和 `initNetFields` 后确认，`hasMenuOpen` 由客户端当前菜单独立同步。真实开背包时服务端观察到菜单位为真、请求暂停位为假。旧 `PausePolicy` 保持原职责，不能给它加回在线写全局暂停的分支。
