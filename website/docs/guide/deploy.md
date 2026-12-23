@@ -6,19 +6,17 @@ Windows 10/11 用户请先按 [Windows + Docker Desktop](/deploy/windows) 完成
 
 ## 一键部署（Linux 云服务器 / NAS 推荐）
 
-官方 GitHub Release 安装（推荐）：
+**GitHub 官方发布（首选）**
 
 ```bash
 curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
 
-::: tip 国内加速脚本（HTTP）
-GitHub Release 下载较慢时，可以使用国内加速地址：
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
 
 ```bash
-curl -fsSL -o run.sh http://anxinas.dpdns.org/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
-:::
 
 运行后会出现菜单：
 

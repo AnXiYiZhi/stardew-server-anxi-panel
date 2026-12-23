@@ -16,19 +16,17 @@ http://服务器IP:8090
 
 ## 安装
 
-官方 GitHub Release 安装（推荐）：
+**GitHub 官方发布（首选）**
 
 ```bash
 curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
 
-::: tip 国内加速脚本（HTTP）
-GitHub Release 下载较慢时，可以使用国内加速地址：
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
 
 ```bash
-curl -fsSL -o run.sh http://anxinas.dpdns.org/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
-:::
 
 Windows 用户完成后访问 `http://localhost:8090`。建议把 `~/.anxi-panel` 保存在 WSL2 的 Linux 文件系统中，并保持 Docker Desktop 运行；不要从 PowerShell 直接执行这份 Bash 脚本。
 
@@ -50,10 +48,9 @@ PANEL_VERSION=0.8.7 PANEL_PORT=8090 bash run.sh install
 
 已有服务器优先从 Web 检查更新。`v0.7.2` 及更早版本先完成 `v0.7.3` 升级准备；达到 v0.7.3 后，在游戏库、世界列表或实例版本入口打开“更新中心”，先更新面板至 `v0.8.7`。页面刷新后，再阅读停服和 Mod 提示、检查世界范围并确认需要迁移的游戏组。
 
-旧版本需要从命令行更新时，先更新脚本，再明确选择准备版本：
+旧版本需要从命令行更新时，先按[更新指南](/maintain/update#一键脚本部署的服务器)下载脚本。首选 GitHub，下载慢时用下方的国内加速命令。下载成功后再安装准备版本。
 
 ```bash
-cd ~ && bash run.sh update-script
 cd ~ && PANEL_VERSION=0.7.3 bash run.sh update
 ```
 

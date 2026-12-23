@@ -2966,7 +2966,7 @@ Windows 支持边界：
 - Docker Desktop 必须使用 WSL 2 based engine，并为实际运行命令的 WSL2 发行版启用 WSL Integration。先在 WSL2 终端确认 `docker version` 与 `docker compose version`，再运行 Linux 部署脚本。
 - 建议将安装目录和 bind-mounted 数据保存在 WSL2 Linux 文件系统的 `~/.anxi-panel`，不要放在 `/mnt/c`；Docker 官方也建议 Linux 容器 bind mount 使用 Linux 文件系统以获得更好的性能。
 - 当前不提供原生 Windows `.exe`、Windows Service 或 Windows containers 镜像。Docker Desktop 退出、Windows 注销/更新/休眠会中断服务，因此长期 24 小时部署仍优先推荐 Linux 云服务器或 NAS。
-- README 的产品截图 `docs/screenshots/anxi-panel-overview-v0.4.3.png` 来自 Docker Desktop 29.5.3 运行正式 `v0.4.3` 镜像、完成隔离管理员初始化后的真实未安装总览；不得再以 `docs/prototypes` 中的设计/实现基准图冒充实际运行截图。
+- README 的 v0.8.7 总览和更新中心截图存放在 `docs/screenshots/`，使用正式标签 `v0.8.7`（`35bc552c0`）的前端在隔离环境运行，由 QA 接口提供演示数据。中英文图注都需标明演示数据。后续换图需核对标签和版本显示，避免包含真实服务器地址、账号或口令。
 
 多人游玩推荐：
 
@@ -3020,20 +3020,17 @@ TCP 8080
 
 用户首次启动：
 
-官方 GitHub Release 安装（推荐）：
+**GitHub 官方发布（首选）**
 
 ```bash
-curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/latest/download/run.sh && chmod +x run.sh && bash run.sh
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
 
-> [!TIP]
-> **国内加速脚本（HTTP）**
->
-> GitHub Release 下载较慢时，可以使用国内加速地址：
->
-> ```bash
-> curl -fsSL -o run.sh http://anxinas.dpdns.org/run.sh && chmod +x run.sh && bash run.sh
-> ```
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
+
+```bash
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+```
 
 如果直接从仓库文件启动：
 

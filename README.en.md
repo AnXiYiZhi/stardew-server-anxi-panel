@@ -1,26 +1,43 @@
 # Stardew Anxi Panel
 
-[中文](README.md)
+[中文](README.md) · [Documentation](https://anxipanel.cc.cd/) · [Release notes](https://anxipanel.cc.cd/changelog)
 
-`stardew-server-anxi-panel` is currently a Stardew Valley dedicated server web management panel built around [JunimoServer](https://stardew-valley-dedicated-server.github.io/server/).
+AnxiPanel runs a Stardew Valley dedicated server using [JunimoServer](https://stardew-valley-dedicated-server.github.io/server/). Use your browser to install the game, start a farm, manage players, back up saves and update mods.
 
-The immediate goal is to let users run one Anxi Panel Docker image, open a browser, initialize an admin account, install the Stardew server, complete Steam authentication, choose a save, start the server, view the invite code, monitor status, manage saves and mods, send server commands, and manage panel users.
+![AnxiPanel v0.8.7 dashboard showing a running farm, online players and server resource usage](docs/screenshots/anxi-panel-overview-v0.8.7.png)
 
-The long-term goal is a multi-game server panel: a global panel shows every game server instance, and selecting one game opens that game's dedicated management panel. Stardew + JunimoServer is the first game implementation. Minecraft, Don't Starve Together, Terraria, Palworld, and other games should be added as separate game modules and drivers later.
+*AnxiPanel v0.8.7 dashboard with sample data.*
 
-The first production-ready version should use **Single Game Mode** by default: after login, users go directly to the Stardew panel. The global game list stays hidden until a second game panel exists. Internally, the app should still use `instances + driver_id + GameDriver`.
+## Quick start
 
-> Current status: **Milestone 6: Stardew Junimo Prepare and Install complete**. Milestones 0-6 are complete. The backend includes configuration, SQLite, authentication and authorization, Docker / Compose allowlists, jobs/job logs/SSE, instances, the GameDriver registry, and Stardew Junimo workspace preparation, Steam authentication, and game installation. The frontend includes an install wizard, Steam authentication-method selection, Steam Guard interaction, QR display, download progress, and a job center. Server lifecycle, start-time save strategy, full save management, mods, and console features are planned for later milestones.
+For a new installation, run **one** of the following commands on an x86-64 Linux server, in an SSH session on your NAS, or in a [WSL2 terminal with Docker Desktop](https://anxipanel.cc.cd/deploy/windows).
 
-## GitHub Description
+**GitHub Releases (recommended)**
 
-```text
-A Stardew Valley dedicated server web panel powered by JunimoServer, Go, React, SQLite, and Docker Compose.
+```bash
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
 
-## What It Will Do
+**AnxiPanel mirror for users in mainland China** — Use this command if GitHub downloads are slow.
 
-The intended user flow is:
+```bash
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+```
+
+Select `0` to start the panel. Open `http://localhost:8090` on the host or use the server's LAN address from a trusted network. Create your administrator account, then install the game using a Steam account that owns Stardew Valley.
+
+For an existing server, follow the [upgrade guide](https://anxipanel.cc.cd/maintain/update). Versions through v0.7.2 must first upgrade to v0.7.3.
+
+<details>
+<summary>Preview the v0.8.7 Update Center</summary>
+
+![Update Center listing the affected worlds and restart requirements](docs/screenshots/anxi-panel-updates-v0.8.7.png)
+
+*The example uses sample data. Two worlds require an update and only the running world will restart.*
+
+</details>
+
+## Server setup and management
 
 1. Run the Anxi Panel Docker image.
 2. The backend automatically prepares the JunimoServer working directory and config files.
@@ -230,7 +247,7 @@ npm run preview
 
 The current frontend includes setup, login, a basic dashboard, user management, Docker status checks, Stardew instance state, a jobs center, job detail, and live job logs.
 
-## Current Milestone
+## Early development milestones
 
 Milestone 0 includes:
 
@@ -278,7 +295,7 @@ Milestone 4 includes:
 - Stardew single-instance state API
 - Frontend jobs center
 
-Not implemented yet:
+The remaining work at that stage included the following features.
 
 - Junimo working directory preparation
 - Steam Auth interaction

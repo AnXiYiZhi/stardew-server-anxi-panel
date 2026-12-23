@@ -11,20 +11,17 @@
 
 ## 二、一键部署（Linux 云服务器 / NAS 推荐）
 
-官方 GitHub Release 安装（推荐）：
+**GitHub 官方发布（首选）**
 
 ```bash
-curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.0/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.0 bash run.sh
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
 
-> [!TIP]
-> **国内加速脚本（HTTP）**
->
-> GitHub Release 下载较慢时，可以使用国内加速地址：
->
-> ```bash
-> curl -fsSL -o run.sh http://anxinas.dpdns.org/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.0 bash run.sh
-> ```
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
+
+```bash
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+```
 
 运行后会出现菜单，按提示一步步选择即可：安装 Docker/Compose（如缺失）、选择镜像源、启动面板。脚本会自动生成 `~/.anxi-panel/.env`、`docker-compose.yml` 和数据目录 `~/.anxi-panel/data`。
 

@@ -20,9 +20,21 @@ cover: 1
 
 ## 运行安装脚本
 
-1. 打开[一键脚本部署](../../deploy/quick-start.md#安装)，复制「官方 GitHub Release 安装」下的整行命令，回到终端执行。这一行已经指定了对应的脚本和面板版本。
-2. 看到菜单后，输入 `0` 并回车，选择「下载/检查环境并启动面板」。
-3. 如果 Linux 提示缺少 Docker，确认允许在这台机器上安装后输入 `y`。等脚本拉取镜像，直到终端显示访问地址。
+下面两条命令都安装 v0.8.7，任选一条复制到终端执行。
+
+**GitHub 官方发布（首选）**
+
+```bash
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+```
+
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
+
+```bash
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+```
+
+看到菜单后，输入 `0` 并回车，选择「下载/检查环境并启动面板」。如果 Linux 提示缺少 Docker，确认允许安装后输入 `y`。等脚本拉取镜像，直到终端显示访问地址。要自定义端口，请看[一键脚本部署](../../deploy/quick-start.md#安装)。
 
 ## 创建第一个管理员
 

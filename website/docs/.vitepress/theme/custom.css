@@ -1428,6 +1428,27 @@ body {
   border-radius: 8px;
 }
 
+/* Keep full commands readable on small screens without changing the copied text. */
+.anxi-layout .vp-doc div.language-bash pre {
+  padding-top: 36px;
+}
+
+.anxi-layout .vp-doc div.language-bash pre code {
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.anxi-layout .vp-doc div.language-bash > button.copy {
+  top: 3px;
+  right: 8px;
+  opacity: 1;
+}
+
+.anxi-layout .vp-doc div.language-bash > span.lang {
+  right: 58px;
+}
+
 /* 表格 */
 .anxi-layout .vp-doc table {
   display: table;

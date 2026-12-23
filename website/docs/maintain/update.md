@@ -61,10 +61,18 @@ Docker Hub、阿里云 ACR、GHCR 的 Docker `latest` 均指向 `v0.8.7`。已�
 
 ## 一键脚本部署的服务器
 
-旧版本使用脚本更新前，先取得本版脚本：
+先下载本版脚本。以下两条命令只需执行一条，都不会启动或升级面板。
+
+**GitHub 官方发布（首选）**
 
 ```bash
 cd ~ && curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh
+```
+
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
+
+```bash
+cd ~ && curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh
 ```
 
 如果当前版本低于 `v0.7.3`，可显式升级到准备版本：

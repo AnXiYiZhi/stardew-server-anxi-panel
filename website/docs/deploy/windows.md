@@ -111,21 +111,21 @@ pwd
 
 ## 5. 一键部署 Anxi Panel
 
-仍在 WSL2 Linux 终端中运行官方 GitHub Release 脚本：
+在 WSL2 的 Linux 终端运行下方任意一条命令。
+
+**GitHub 官方发布（首选）**
 
 ```bash
 cd ~
 curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
 
-::: tip 国内加速脚本（HTTP）
-GitHub Release 下载较慢时，可以在同一个 WSL2 Linux 终端使用国内加速地址：
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
 
 ```bash
 cd ~
-curl -fsSL -o run.sh http://anxinas.dpdns.org/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
-:::
 
 脚本打开菜单后，选择 `0` 执行“下载/检查环境并启动面板”。Docker Desktop 已经提供 Docker Engine，不需要在 WSL2 中再安装第二套 Docker daemon。
 

@@ -4,17 +4,17 @@
   <p><strong>把星露谷开服这件事，变得像打开网页一样简单。</strong></p>
   <p>面向中文用户的 Stardew Valley 专用服务器 Web 管理面板。<br>安装、Steam 认证、启停、存档、Mod、玩家与日常维护，一处完成。</p>
   <p>
-    <a href="https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/latest"><img src="https://img.shields.io/github/v/release/AnXiYiZhi/stardew-server-anxi-panel?display_name=tag&amp;style=flat-square&amp;color=5b8c3a" alt="Latest Release"></a>
+    <a href="https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.7"><img src="https://img.shields.io/badge/Release-v0.8.7-5b8c3a?style=flat-square" alt="正式版 v0.8.7"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/AnXiYiZhi/stardew-server-anxi-panel?style=flat-square&amp;color=c87935" alt="License"></a>
     <a href="#-快速开始"><img src="https://img.shields.io/badge/运行方式-Docker-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker"></a>
     <a href="https://qun.qq.com/universal-share/share?ac=1&amp;authKey=HeQFNP4CqureCKUYia53Hbp8v5O0%2BH5aUPVGyQLofjldXToeO2TSB4JbbYAaWFWW&amp;busi_data=eyJncm91cENvZGUiOiIxMTAzNzk4NDAzIiwidG9rZW4iOiJ2TWhzcWYxNlk4MTlwekdBY1luZWwrY21acTc2SWFkd2wxM25hNUpOOE8rV3RzMThWQWluYUk4Y2F0ZTVIb0poIiwidWluIjoiMTUxNzQ2ODI1MiJ9&amp;data=niTIkqFahNDXKg0NtZOyTcnMsfMI84tU6hUxtn9VnEMYrFTPD7i_dqcj9okLyMQ0sfgLM1m7njUOFxmQqvu64Q&amp;svctype=4&amp;tempid=h5_group_info"><img src="https://img.shields.io/badge/官方QQ群-1103798403-12B7F5?style=flat-square&amp;logo=qq&amp;logoColor=white" alt="官方 QQ 交流群 1103798403"></a>
   </p>
-  <p><a href="#-快速开始">快速开始</a> · <a href="https://anxiyizhi.github.io/stardew-server-anxi-panel/">完整文档</a> · <a href="https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog">更新日志</a> · <a href="README.en.md">English</a></p>
+  <p><a href="#-快速开始">快速开始</a> · <a href="https://anxipanel.cc.cd/">官网文档</a> · <a href="https://anxipanel.cc.cd/blog/">常见问题</a> · <a href="https://anxipanel.cc.cd/changelog">更新日志</a> · <a href="README.en.md">English</a></p>
 </div>
 
-![Docker Desktop 中运行的 Stardew Anxi Panel v0.4.3 真实总览界面](docs/screenshots/anxi-panel-overview-v0.4.3.png)
+![AnxiPanel v0.8.7 总览，显示运行中的农场、在线玩家、近期事件与模组状态](docs/screenshots/anxi-panel-overview-v0.8.7.png)
 
-> 上图来自 Windows 11 + WSL2 + Docker Desktop 29.5.3 中运行的正式 `v0.4.3` 镜像，展示刚完成管理员初始化、尚未安装游戏时的真实界面；不是产品原型或模拟数据。
+*AnxiPanel v0.8.7 总览（演示数据）。在同一页查看在线玩家、农场状态和服务器资源占用。*
 
 ## 🌱 这是什么
 
@@ -59,20 +59,17 @@ Anxi Panel 是围绕 [JunimoServer](https://stardew-valley-dedicated-server.gith
 
 在 Linux 服务器或 NAS 的 SSH 终端运行：
 
-官方 GitHub Release 安装（推荐）：
+**GitHub 官方发布（首选）**
 
 ```bash
 curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
 ```
 
-> [!TIP]
-> **国内加速脚本（HTTP）**
->
-> GitHub Release 下载较慢时，可以使用国内加速地址：
->
-> ```bash
-> curl -fsSL -o run.sh http://anxinas.dpdns.org/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
-> ```
+**国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
+
+```bash
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+```
 
 脚本会检查 Docker 环境、生成安全配置、选择可用镜像源并启动面板。部署完成后，在浏览器打开：
 
@@ -114,6 +111,15 @@ NAS 用户也优先使用 SSH 一键部署；只有非常熟悉 Docker 图形界
 - 在「玩家」查看在线成员及其游戏内位置。
 - 在「模组」维护 SMAPI Mod，并处理更新或重启提示。
 - 在「诊断」检查环境、导出脱敏支持包或升级 Panel 与运行组件。
+
+<details>
+<summary>查看 v0.8.7 更新中心，确认哪些世界需要重启</summary>
+
+![AnxiPanel v0.8.7 更新中心显示两个待升级世界、停服提醒和 Mod 兼容性确认](docs/screenshots/anxi-panel-updates-v0.8.7.png)
+
+*演示数据中有两个世界需要升级，只有正在运行的一个会重启。检查范围时不会停服。*
+
+</details>
 
 第一次使用建议从[快速上手](https://anxiyizhi.github.io/stardew-server-anxi-panel/guide/getting-started)开始；遇到安装失败、连不上、邀请码不显示等问题，可按现象查看[常见问题](https://anxiyizhi.github.io/stardew-server-anxi-panel/faq/)。
 
