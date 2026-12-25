@@ -10,6 +10,8 @@
 - [自动打标签 51797649526](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51797649526) 因缺少独立回执跳过提升。所有者明确签核同一候选。[人工签核制品 17856146869](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51805172046/artifacts/17856146869) 已下载核验，登记 26 项无独立回执的检查。真实 Steam 登录、有效邀请码、旧世界完整迁移、真实玩家存档及 Mod 的备份恢复与导出未由本轮证明。验收文件 SHA256 为 `4bda5f064f66bedbebe8bb28521db502ecb98dc112a394fea58d62ed28e891db`，候选证明文件 SHA256 为 `8db2edb691e1189d02f825676e6297574ab01c881a9fcc49adccb280acc9d6aa`。
 - 正式流程 15:12:28 至 15:14:07 UTC 一次成功，未重建镜像。Docker Hub、阿里云 ACR 和 GHCR 的 `0.8.8`、`latest` 已逐一复核。OCI 版本、提交及构建时间与候选相符，正式回拉的 `/health` 和 `/api/version` 校验通过。四个脚本的附件摘要及 Git 对象内容均匹配，首个稳定版为 v0.8.8，GitHub Latest 继续为旧面板保留 v0.7.3。
 
+- [公开文档 78e9bcc7c](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/commit/78e9bcc7cdd5e137333c8a38978248c2583d04e0) 的 [Pages 51806127569](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51806127569) 和[兼容检查 51806127564](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51806127564) 均通过。正式站的独立 Worker 更新后接收全部流量，两个站点的首页、最新版本和升级说明均已核对。详见[门户记录](11-docs-portal.md)。
+
 ### v0.8.8 候选范围及升级验收
 
 上一正式版为 v0.8.7。此次调整 #13 的世界设置、Steam 首次授权、安装完成页和手机总览。实例状态增加显示标记，管理员按世界保存到已有 panel_settings。部署格式、数据库结构、运行栈、Steam 登录协议和游戏制品未变。没有新增旧版本迁移边界。按 v0.8.7 到候选的实际差异由 run-release-gates.sh 选择额外门禁。

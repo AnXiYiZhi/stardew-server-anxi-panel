@@ -1,5 +1,12 @@
 # 文档门户网站建设方案
 
+## 2026-12-25 v0.8.8 公开文档
+
+- [主仓库文档 78e9bcc7c](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/commit/78e9bcc7cdd5e137333c8a38978248c2583d04e0) 已通过 [Pages 51806127569](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51806127569) 发布。中英文 README、官网、安装和升级指南已更新。安装页不提供邀请码入口，新世界由管理员在世界设置打开显示，再停服并从总览授权。
+- 正式站按基线 `885559ed8` 合并 22 份公开文档，保留两处独立 FAQ 提示和下载说明。同步问答摘要及安装脚本版本。官网 99 项测试、构建、预演通过，15:23:35 UTC 从 Worker `a5070432` 切换到 `41a84ea5`，接收全部流量。部署前确认线上脚本与本地打包代码一致，部署后脚本 ETag、处理器、运行参数与绑定名称一致。独立站 README 已记录下次同步基线。
+- [官网](https://anxipanel.cc.cd/changelog) 与 [GitHub Pages](https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html) 首条均为 v0.8.8，链接指向同一 [GitHub Release](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.8)。正式站在缓存未命中和命中时均正确。核对两站 5 个部署及升级入口、官网对应 Markdown、问答索引、世界设置和首次登录说明等 20 个地址，均返回 200 且命中预期内容。官网 `/api/health` 正常。线上 `run.sh` 与 v0.8.8 附件和官网校验文件一致，SHA256 为 `408b9788d9dc9c2eb8d35198263669f1ada587c201f6157fe020c180b39bf78e`。
+- Chrome 桌面 1440 和手机 390 宽度检查两站首页、更新日志、世界设置和升级指南，16 组正文及布局检查通过，未发现水平溢出。首轮只读测试拦截 Cloudflare 统计 POST，使 4 组出现测试环境控制台报错。保留原记录，仅对该统计请求使用本地响应，续验 4 组通过。未向统计服务发送数据。
+
 ## 2026-12-22 v0.8.7 公开文档
 
 - [GitHub Release](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.7)、README、首页、更新日志、升级指南、部署指南、三种安装示例和 FAQ 已同步。说明面板更新、检查组件和确认影响范围各自的作用。v0.8.6 仍保留原版修复记录，相关链接改指 `#v0-8-6`。
