@@ -1,3 +1,9 @@
+## 2026-12-25 v0.8.8 发布接手
+
+- [候选 51794499315](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51794499315) 耗时 25 分 53 秒，[正式发布 51805172046](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51805172046) 耗时 99 秒。提交 `b9181b752bde` 的 `sha256:4292f45a036a5f658e03b20553d61d72945a5c03e34970aa92b4149317d2e70e` 经三仓六个引用回读一致，正式镜像冒烟通过，清理未报错。
+- v0.8.7 Web 升级、不健康目标回滚、重启、SQLite 和非目标容器与卷检查通过。有无旧授权样本均完成迁移，新装及升级后均验证了按世界保存设置。后续实际联机仍需用独立测试世界验证 Steam 会话、邀请码、备份与还原。
+- 未改运行栈或迁移边界，跳过远程制品、Junimo 联网长测及更早版本升级。所有者签核保留全部 26 项独立回执缺项，详见[正式记录](../09-image-build.md)。
+
 ## 2026-12-25 #13 启停冲突回归
 
 `instance_handlers.go` 识别驱动包装后的 ErrLifecycleInProgress。新增 TestSteamInviteSetupRespectsActiveLifecycle，先复现了 500，再确认重启中返回 409 且无设置写入，完成后同一请求为 200。定向 Web 测试通过。下次改动写入保护时保留这组状态与错误码断言。

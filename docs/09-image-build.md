@@ -1,6 +1,16 @@
 # Junimo 更新替换交接 2026年10月15日
 
-## 2026-12-25 v0.8.8 候选范围及升级验收
+## 2026-12-25 v0.8.8 正式发布
+
+[GitHub Release](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.8) 于 15:14:04 UTC 公开。带注释的标签对象 `13663f7c3a5dc7400caa00e19864e703f69dd2ef` 指向候选提交 `b9181b752bde93eb79eefb2c95098482c6835a6b`。构建时间为 13:45:36 UTC。
+
+- [候选 51794499315](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51794499315) 耗时 25 分 53 秒，[正式发布 51805172046](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51805172046) 耗时 99 秒。提交 `b9181b752bde` 的 `sha256:4292f45a036a5f658e03b20553d61d72945a5c03e34970aa92b4149317d2e70e` 经三仓六个引用回读一致，正式镜像冒烟通过，清理未报错。
+- [兼容检查 51794499299](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51794499299)、后端、前端、脚本、官网构建及隔离 Docker 集成都通过。运行栈及制品清单输入未变，脚本跳过远程制品核验和 Junimo 真实联网长测。未新增旧版迁移边界，升级源为 v0.8.7。
+- 实测全新安装、重启、故障回滚和两次正常 Web 升级。三次检查返回 200，预检和应用均为 202。逐一核对操作标识及目标，预检全部成功。不健康目标触发 `failed_rolled_back`，脚本断言 `health_check_failed` 并等待旧版恢复。无授权和有授权样本两次升级均成功，重启、SQLite、初始化、会话样本、非目标容器与卷、Mod 查询和存档导入安全边界通过。全新与升级后的面板均验证了按世界显示、隐藏及隔离。未访问生产数据。
+- [自动打标签 51797649526](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51797649526) 因缺少独立回执跳过提升。所有者明确签核同一候选。[人工签核制品 17856146869](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51805172046/artifacts/17856146869) 已下载核验，登记 26 项无独立回执的检查。真实 Steam 登录、有效邀请码、旧世界完整迁移、真实玩家存档及 Mod 的备份恢复与导出未由本轮证明。验收文件 SHA256 为 `4bda5f064f66bedbebe8bb28521db502ecb98dc112a394fea58d62ed28e891db`，候选证明文件 SHA256 为 `8db2edb691e1189d02f825676e6297574ab01c881a9fcc49adccb280acc9d6aa`。
+- 正式流程 15:12:28 至 15:14:07 UTC 一次成功，未重建镜像。Docker Hub、阿里云 ACR 和 GHCR 的 `0.8.8`、`latest` 已逐一复核。OCI 版本、提交及构建时间与候选相符，正式回拉的 `/health` 和 `/api/version` 校验通过。四个脚本的附件摘要及 Git 对象内容均匹配，首个稳定版为 v0.8.8，GitHub Latest 继续为旧面板保留 v0.7.3。
+
+### v0.8.8 候选范围及升级验收
 
 上一正式版为 v0.8.7。此次调整 #13 的世界设置、Steam 首次授权、安装完成页和手机总览。实例状态增加显示标记，管理员按世界保存到已有 panel_settings。部署格式、数据库结构、运行栈、Steam 登录协议和游戏制品未变。没有新增旧版本迁移边界。按 v0.8.7 到候选的实际差异由 run-release-gates.sh 选择额外门禁。
 
@@ -40,7 +50,7 @@
 以下 PowerShell 7 检查只读取公开日志。把 `$expected` 设为这次已正式发布的版本，另外核对两个站点的首页、安装链接和升级提示。
 
 ```pwsh
-$expected = 'v0.8.7'
+$expected = 'v0.8.8'
 foreach ($url in @('https://anxipanel.cc.cd/changelog', 'https://anxiyizhi.github.io/stardew-server-anxi-panel/changelog.html')) {
   $page = Invoke-WebRequest -Uri $url -ConnectionTimeoutSeconds 10 -OperationTimeoutSeconds 25
   $first = [regex]::Match($page.Content, '<h2\b[^>]*>([^<]+)').Groups[1].Value.Trim()
@@ -3038,13 +3048,13 @@ TCP 8080
 **GitHub 官方发布（首选）**
 
 ```bash
-curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.8/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 **国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
 
 ```bash
-curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 如果直接从仓库文件启动：

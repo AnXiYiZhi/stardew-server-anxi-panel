@@ -15,18 +15,18 @@ For a new installation, run **one** of the following commands on an x86-64 Linux
 **GitHub Releases (recommended)**
 
 ```bash
-curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.8/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 **AnxiPanel mirror for users in mainland China** — Use this command if GitHub downloads are slow.
 
 ```bash
-curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 Select `0` to start the panel. Open `http://localhost:8090` on the host or use the server's LAN address from a trusted network. Create your administrator account, then install the game using a Steam account that owns Stardew Valley.
 
-For an existing server, follow the [upgrade guide](https://anxipanel.cc.cd/maintain/update). Versions through v0.7.2 must first upgrade to v0.7.3.
+For an existing server, follow the [upgrade guide](https://anxipanel.cc.cd/maintain/update). Use the Update Center to upgrade from v0.8.7 to [v0.8.8](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.8). Versions through v0.7.2 must first upgrade to v0.7.3.
 
 <details>
 <summary>Preview the v0.8.7 Update Center</summary>
@@ -43,17 +43,16 @@ For an existing server, follow the [upgrade guide](https://anxipanel.cc.cd/maint
 2. The backend automatically prepares the JunimoServer working directory and config files.
 3. Open the panel in a browser.
 4. Create the first admin account.
-5. Click **Install Game**.
-6. Enter Steam username, Steam password, and VNC password.
-7. The backend writes `.env`, directly pulls the JunimoServer-related container images, and runs Steam Auth.
-8. Steam Guard prompts are displayed in the frontend, while the backend completes the PTY interaction.
-9. Click **Start Server** after installation.
-10. When no server-side save exists, choose either a custom new save or upload a save from the computer opening the panel:
-    - A custom new save collects farm name, player name, map type, and initial settings in the panel, then produces a real initial save readable by Stardew/Junimo; upstream Junimo does not support complete custom creation.
-    - An uploaded save is parsed first and previews game time, map, existing player names, and related metadata before the user confirms upload to the server.
-11. The backend runs `docker compose up -d`.
-12. The backend reads `/tmp/invite-code.txt` inside the server container to fetch the invite code and displays it in the panel.
-13. Manage server status, commands, chat announcements, saves, mods, and panel users from the web UI.
+5. Select **Stardew Valley** in the game library, enter your Steam credentials and a VNC password, and start the installation. Follow any Steam Guard prompts. SteamCMD downloads the game without enabling invite codes.
+6. When installation finishes, open the **World List** (世界列表). Select the default world, **Stardew Valley**. **New World** (新建世界) creates an additional server instance.
+7. Open **Saves** (存档). Choose **Create and Start** (创建并启动) for a new farm or **Upload and Start** (上传并启动) to import a save ZIP.
+8. Once the server is running, share its direct address with friends who can reach it. IP connections work without a Steam invite code.
+
+### Optional Steam invite codes
+
+[v0.8.8 fixes the missing first-time authorization control](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/issues/13). In the target world, an administrator can open **Settings** (设置) on desktop or **More** (更多) on mobile and turn on **Show Steam invite codes on the home page** (在首页显示 Steam 邀请码). Wait for any start or stop operation to finish before changing the switch.
+
+Stop the server, open **Overview** (总览), and select **Enable** (启用). Follow the Steam prompts, restart the server, and wait for a code before sharing it. New worlds hide this control by default. Upgrading preserves the control for worlds with existing authorization. Hiding it keeps that authorization.
 
 ## Architecture
 

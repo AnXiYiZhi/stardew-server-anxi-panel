@@ -14,13 +14,13 @@
 **GitHub 官方发布（首选）**
 
 ```bash
-curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.8/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 **国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
 
 ```bash
-curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 运行后会出现菜单，按提示一步步选择即可：安装 Docker/Compose（如缺失）、选择镜像源、启动面板。脚本会自动生成 `~/.anxi-panel/.env`、`docker-compose.yml` 和数据目录 `~/.anxi-panel/data`。
@@ -46,15 +46,15 @@ NAS 用户也优先推荐在系统设置中开启 SSH，并运行上面同一条
 ## 四、首次进入面板
 
 1. 打开浏览器访问面板地址，首次会进入管理员初始化页，设置用户名和**强密码**。
-2. 登录后进入"安装"页，填写 Steam 账号、Steam 密码和 VNC 密码，点击开始安装。
-3. 安装会自动拉取 JunimoServer 相关镜像并运行 Steam 登录；如果 Steam 需要二次验证，页面会提示手机 App 批准或输入验证码。
-4. 安装完成后回到"总览"或"服务器"页，点击启动服务器。
-5. 首次启动如果没有存档，会引导你选择：
-   - **新建存档**：在面板里填农场名、玩家名、地图类型等设置，直接生成新农场。
-   - **上传存档**：上传自己电脑上的 Stardew 存档 ZIP，面板会先预览游戏时间、地图、玩家名再确认导入。
+2. 登录后在游戏库点击「星露谷物语」，填写 Steam 账号、Steam 密码和 VNC 密码，点击「开始安装」。
+3. 面板拉取镜像并用 SteamCMD 下载游戏。如果 Steam 需要二次验证，按提示在手机 App 批准或输入验证码。
+4. 安装完成后，点「世界列表」进入默认世界 `Stardew Valley`。只有需要第二个独立服务器时才点「新建世界」。
+5. 在「存档」页为当前世界准备农场存档。
+   - **创建并启动**。填写名字、农场名字，选择地图等设置，点击「确认并创建存档」。
+   - **上传并启动**。选择本地 Stardew 存档 ZIP，核对游戏时间、地图和玩家等信息后确认导入。
 6. 服务器启动后，在「总览」复制「局域网直连」地址，发给能访问该地址的朋友。已授权的世界也可以分享 Steam 邀请码。
 
-v0.7.2 全新实例缺少首次启用 Steam 邀请码的入口。管理员通过[世界设置](../../website/docs/handbook/settings.md#邀请码入口)显示入口、再在「总览」启用的流程尚未发布。
+新世界默认隐藏 Steam 邀请码。v0.8.8 起，管理员在目标世界的电脑端「设置」或手机端「更多」打开[世界设置](../../website/docs/handbook/settings.md#邀请码入口)里的「在首页显示 Steam 邀请码」，停服后回到「总览」点「启用」。完成授权后启动服务器，等生成邀请码再分享。
 
 ## 五、开放端口提醒
 

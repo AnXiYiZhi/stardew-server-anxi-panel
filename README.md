@@ -4,7 +4,7 @@
   <p><strong>把星露谷开服这件事，变得像打开网页一样简单。</strong></p>
   <p>面向中文用户的 Stardew Valley 专用服务器 Web 管理面板。<br>安装、Steam 认证、启停、存档、Mod、玩家与日常维护，一处完成。</p>
   <p>
-    <a href="https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.7"><img src="https://img.shields.io/badge/Release-v0.8.7-5b8c3a?style=flat-square" alt="正式版 v0.8.7"></a>
+    <a href="https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.8"><img src="https://img.shields.io/badge/Release-v0.8.8-5b8c3a?style=flat-square" alt="正式版 v0.8.8"></a>
     <a href="LICENSE"><img src="https://img.shields.io/github/license/AnXiYiZhi/stardew-server-anxi-panel?style=flat-square&amp;color=c87935" alt="License"></a>
     <a href="#-快速开始"><img src="https://img.shields.io/badge/运行方式-Docker-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white" alt="Docker"></a>
     <a href="https://qun.qq.com/universal-share/share?ac=1&amp;authKey=HeQFNP4CqureCKUYia53Hbp8v5O0%2BH5aUPVGyQLofjldXToeO2TSB4JbbYAaWFWW&amp;busi_data=eyJncm91cENvZGUiOiIxMTAzNzk4NDAzIiwidG9rZW4iOiJ2TWhzcWYxNlk4MTlwekdBY1luZWwrY21acTc2SWFkd2wxM25hNUpOOE8rV3RzMThWQWluYUk4Y2F0ZTVIb0poIiwidWluIjoiMTUxNzQ2ODI1MiJ9&amp;data=niTIkqFahNDXKg0NtZOyTcnMsfMI84tU6hUxtn9VnEMYrFTPD7i_dqcj9okLyMQ0sfgLM1m7njUOFxmQqvu64Q&amp;svctype=4&amp;tempid=h5_group_info"><img src="https://img.shields.io/badge/官方QQ群-1103798403-12B7F5?style=flat-square&amp;logo=qq&amp;logoColor=white" alt="官方 QQ 交流群 1103798403"></a>
@@ -62,13 +62,13 @@ Anxi Panel 是围绕 [JunimoServer](https://stardew-valley-dedicated-server.gith
 **GitHub 官方发布（首选）**
 
 ```bash
-curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.7/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://github.com/anxiyizhi/stardew-server-anxi-panel/releases/download/v0.8.8/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 **国内加速（AnxiPanel 官网）**　GitHub 下载慢时，改用下面这条命令。
 
 ```bash
-curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.7 bash run.sh
+curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_VERSION=0.8.8 bash run.sh
 ```
 
 脚本会检查 Docker 环境、生成安全配置、选择可用镜像源并启动面板。部署完成后，在浏览器打开：
@@ -77,18 +77,18 @@ curl -fsSL -o run.sh https://anxipanel.cc.cd/run.sh && chmod +x run.sh && PANEL_
 http://你的服务器IP:8090
 ```
 
-当前正式版为 [v0.8.7](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.7)。更新中心分开显示面板和游戏组件，确认升级前可以查看受影响的世界和停服安排。检查范围不会停服。本版沿用 Control `0.3.10`，已有服务器只升级面板不会自动切换控制模组。
+当前正式版为 [v0.8.8](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/releases/tag/v0.8.8)。本版修复了新世界找不到首次 Steam 邀请码授权入口的问题（[Issue #13](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/issues/13)），并调整了手机总览的连接地址、复制按钮和底部导航。
 
-上方新装命令使用 v0.8.7 脚本和镜像，游戏默认采用 Junimo `.140` 与正式配套 Auth `1.5.0-preview.140-anxi.1`。`v0.7.2` 及更早版本先完成 `v0.7.3` 准备。达到 v0.7.3 后，在 Web 更新中心先更新面板至 v0.8.7，页面刷新后再检查并确认需要迁移的游戏组。Docker Hub、阿里云 ACR、GHCR 的 Docker `latest` 均指向 v0.8.7。GitHub latest Release 保持 v0.7.3。完整步骤见[更新面板与游戏实例](https://anxiyizhi.github.io/stardew-server-anxi-panel/maintain/update)。
+新装使用 v0.8.8 脚本和镜像，游戏默认采用 Junimo `.140` 与 Control `0.3.10`。开启 Steam 邀请码时使用配套 Auth `1.5.0-preview.140-anxi.1`。`v0.7.2` 及更早版本先完成 `v0.7.3` 准备。达到 v0.7.3 后，在 Web 更新中心先更新面板至 v0.8.8，页面刷新后再检查并确认需要迁移的游戏组。Docker Hub、阿里云 ACR、GHCR 的 Docker `latest` 均指向 v0.8.8。GitHub latest Release 保持 v0.7.3。完整步骤见[更新面板与游戏实例](https://anxiyizhi.github.io/stardew-server-anxi-panel/maintain/update)。
 
-然后按页面引导完成：
+### 第一次开服
 
 1. 创建第一个管理员账号。
-2. 安装 Stardew Valley，并完成 Steam Guard 验证。
-3. 新建农场，或上传已有的多人存档。
-4. 启动服务器，在「总览」复制「局域网直连」地址，发给能访问该地址的朋友。
+2. 在游戏库点击「星露谷物语」，按提示安装游戏并完成必要的 Steam 验证。
+3. 安装完成后点「世界列表」，进入默认世界 `Stardew Valley`。在「存档」里选「创建并启动」或「上传并启动」。只有想再开一个独立服务器时才需要点「新建世界」。
+4. 启动后，在「总览」复制「局域网直连」地址，发给能访问该地址的朋友。
 
-Steam 邀请码是可选功能。v0.7.2 全新实例缺少首次启用入口，见 [Issue #13](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/issues/13)。[世界设置中的新开关](website/docs/handbook/settings.md#邀请码入口)尚未发布。
+Steam 邀请码默认隐藏。需要时，管理员在目标世界的电脑端「设置」或手机端「更多」打开[在首页显示 Steam 邀请码](website/docs/handbook/settings.md#邀请码入口)。停服后到「总览」点「启用」，按提示完成授权。关闭显示会保留已有授权。
 
 ### Windows + Docker Desktop
 

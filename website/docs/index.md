@@ -1,6 +1,6 @@
 ---
 layout: home
-release: v0.8.7
+release: v0.8.8
 heroInviteCard: true
 heroCommunityCard: true
 
@@ -33,7 +33,7 @@ features:
     link: /handbook/
     linkText: 查看深度文档
   - title: 版本更新日志
-    details: v0.8.7 分开显示面板和游戏组件的更新状态，确认前可查看受影响的世界。
+    details: v0.8.8 修复新世界缺少 Steam 邀请码授权入口的问题，手机总览也更方便复制地址。
     link: /changelog
     linkText: 查看更新日志
   - title: 常见问题
@@ -46,7 +46,7 @@ features:
   <div>
     <span class="home-note-kicker">CURRENT RELEASE</span>
     <strong>{{ $frontmatter.release }}</strong>
-    <p>更新中心分开显示面板和游戏组件。先检查哪些世界需要升级、哪些会重启，确认后再开始。检查范围不会停服。</p>
+    <p>想用 Steam 邀请码？管理员可在当前世界的「设置」或手机端「更多」中打开显示开关，停服后到「总览」点「启用」。只用 IP 直连无需设置。</p>
   </div>
   <a href="./changelog">查看本次更新 <span aria-hidden="true">→</span></a>
 </section>

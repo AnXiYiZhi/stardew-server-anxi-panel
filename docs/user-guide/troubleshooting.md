@@ -22,7 +22,8 @@
 
 ## 找不到 Steam 邀请码入口，或一直显示「获取中」
 
-- v0.7.2 全新实例缺少首次启用入口，见 [Issue #13](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/issues/13)。[世界设置中的新开关](../../website/docs/handbook/settings.md#邀请码入口)尚未发布。
+- v0.8.8 修复了首次启用入口缺失的问题（[Issue #13](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/issues/13)）。v0.7.2 及更早版本请先升级到 v0.7.3，再从[更新中心](../../website/docs/maintain/update.md)继续升级。
+- 新世界默认隐藏邀请码。管理员进入电脑端「设置」或手机端「更多」，打开[世界设置](../../website/docs/handbook/settings.md#邀请码入口)里的「在首页显示 Steam 邀请码」。服务器正在启动或停止时，等操作完成再保存。停服后回到「总览」点「启用」，按提示完成授权。
 - 已授权的世界若一直显示「获取中」，可能是 Steam SDR / Galaxy P2P 中继连接不稳定。
 - 可以在「总览」复制**局域网直连**地址。面板默认开启 `Server.AllowIpConnections`，请确认好友能访问对应游戏端口（默认 `UDP 24642`）。
 - 如果始终没有邀请码也没法用 IP 直连，先确认服务器容器确实处于运行状态（"服务器"页显示"运行中"）。

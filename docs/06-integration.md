@@ -1,4 +1,6 @@
-## 2026-12-25 v0.8.8 联调范围
+## 2026-12-25 v0.8.8 联调结果
+
+[候选 51794499315](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51794499315) 在全新与从 v0.8.7 升级的面板各执行一次显示开关和世界隔离用例。两次正常升级及一次故障回滚通过。授权数据为测试样本，真实 Steam 取码与旧世界完整迁移仍缺独立回执。详见[发布记录](09-image-build.md)。
 
 保存邀请码显示偏好在启停任务执行中返回 409 lifecycle_in_progress，无写入副作用，任务结束后可保存。scripts/tests/release_patch_features.py 在全新及升级后的隔离 Panel 通过真实 HTTP 写入新世界的显示开关，核对同一世界回读、旧授权继承、跨世界状态与游戏配置不变。失败保留回执，不自动重试写入。
 

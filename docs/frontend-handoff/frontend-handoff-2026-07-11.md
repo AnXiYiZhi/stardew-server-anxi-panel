@@ -1,4 +1,10 @@
-## 2026-12-23 #13 从世界内选择显示邀请码（本地修复，未发布）
+## 2026-12-25 v0.8.8 发布接手
+
+- [候选 51794499315](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51794499315) 耗时 25 分 53 秒，[正式发布 51805172046](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51805172046) 耗时 99 秒。提交 `b9181b752bde` 的 `sha256:4292f45a036a5f658e03b20553d61d72945a5c03e34970aa92b4149317d2e70e` 经三仓六个引用回读一致，正式镜像冒烟通过，清理未报错。
+- 前端生产构建和浏览器模拟接口测试通过。全新安装及 v0.8.7 Web 升级后的真实面板均通过开关和世界隔离检查。故障回滚已验证。下次实测请在独立世界按下方步骤验证真实授权和取码。
+- 运行栈与迁移边界未变，未执行远程制品、Junimo 联网长测及更早版本升级。人工签核登记 26 项缺少独立回执的检查，详见[正式记录](../09-image-build.md)。
+
+## 2026-12-23 #13 从世界内选择显示邀请码（v0.8.8 已发布）
 
 - SettingsPage 和 StardewMobileShell 的「更多」共用 SteamInvitePreference。管理员在当前世界打开「在首页显示 Steam 邀请码」后，OverviewPage、MobileHomePage 才提供首次授权。GameInstallRail 保留独立授权任务的 Guard 和失败重试。安装完成只显示「世界列表」。手机状态、控制、直连信息和底栏分区，避免标签和按钮挤压。
 - PUT /api/instances/:id/steam-invite-setup 返回成功后，useStardewDashboardData 按实例应用确认值并更新状态，即使后续读取失败也不会回退。steam-invite-state 区分入口可见性与真实授权。只有已授权或已发起授权且允许显示时才展示已有邀请码状态。关闭开关保留会话。

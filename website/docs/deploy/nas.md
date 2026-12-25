@@ -26,7 +26,7 @@
 ```yaml
 services:
   anxi-panel:
-    image: ${PANEL_IMAGE:-crpi-9z3bkb9g7fxeohrg.cn-hangzhou.personal.cr.aliyuncs.com/anxi-panel/stardew-server-anxi-panel:0.8.7}
+    image: ${PANEL_IMAGE:-crpi-9z3bkb9g7fxeohrg.cn-hangzhou.personal.cr.aliyuncs.com/anxi-panel/stardew-server-anxi-panel:0.8.8}
     container_name: anxi-panel
     restart: unless-stopped
     ports:
@@ -63,7 +63,7 @@ http://NAS局域网IP:8090
 7. 首次进入面板后创建管理员账号，再进入安装页使用 SteamCMD 安装 Stardew（详见 [首次进入面板](/guide/first-login)）。SteamCMD 只在安装或修复时使用，不需要作为常驻服务运行。
 
 ::: tip 邀请码是可选能力
-全新实例默认使用局域网 / IP 直连，不需要 SteamAuth。无需在 Panel Compose 中手工添加 `steam-auth`。管理员发起邀请码授权时，面板才会按需准备 Auth。缺少 Auth 镜像或容器不会影响未启用邀请码的世界启动、存档、Mod、备份和直连。首次启用的版本限制见[邀请码入口](/handbook/settings#邀请码入口)。
+全新实例默认使用局域网 / IP 直连，不需要 SteamAuth。无需在 Panel Compose 中手工添加 `steam-auth`。管理员发起邀请码授权时，面板才会按需准备 Auth。缺少 Auth 镜像或容器不会影响未启用邀请码的世界启动、存档、Mod、备份和直连。首次启用的方法见[邀请码入口](/handbook/settings#邀请码入口)。
 :::
 
 ## 为什么这份 compose 只绑定 8090
@@ -80,9 +80,9 @@ http://NAS局域网IP:8090
 
 ## 已有服务器的升级顺序
 
-`v0.7.2` 及更早版本先升级到 `v0.7.3` 准备版，再在 Web 更新中心更新面板至 `v0.8.7`。页面刷新后检查游戏组与世界范围，阅读停服与 Mod 提示并确认需要迁移的游戏组。现有第三方 Mod 可能需要更新。
+`v0.7.2` 及更早版本先升级到 `v0.7.3` 准备版，再在 Web 更新中心更新面板至 `v0.8.8`。页面刷新后检查游戏组与世界范围，阅读停服与 Mod 提示并确认需要迁移的游戏组。现有第三方 Mod 可能需要更新。
 
-上方新装配置固定使用 Panel `0.8.7`，游戏默认采用 Junimo `.140` 与正式 Auth `1.5.0-preview.140-anxi.1`。Docker `latest` 同样指向 v0.8.7，GitHub latest Release 保持 v0.7.3。已有服务器请保留现有数据挂载，通过 Web 更新中心依次升级。完整步骤见 [更新面板与游戏实例](/maintain/update)。
+上方新装配置固定使用 Panel `0.8.8`，游戏默认采用 Junimo `.140` 与正式 Auth `1.5.0-preview.140-anxi.1`。Docker `latest` 同样指向 v0.8.8，GitHub latest Release 保持 v0.7.3。已有服务器请保留现有数据挂载，通过 Web 更新中心依次升级。完整步骤见 [更新面板与游戏实例](/maintain/update)。
 
 ## 常见问题
 
