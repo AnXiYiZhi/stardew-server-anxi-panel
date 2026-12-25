@@ -20,7 +20,7 @@
 
 Anxi Panel 是围绕 [JunimoServer](https://stardew-valley-dedicated-server.github.io/server/) 构建的星露谷物语专服管理面板。它把原本需要在终端里完成的 Docker 部署、Steam 登录、服务器控制和文件维护，整理成一套适合服主日常使用的中文 Web 界面。
 
-你只需要准备一台 Linux 云服务器、支持 Docker 的 NAS，或安装了 WSL2 与 Docker Desktop 的 Windows 电脑。部署面板后，在浏览器里创建管理员、安装游戏、选择农场存档，就可以把邀请码分享给朋友。
+你只需要准备一台 Linux 云服务器、支持 Docker 的 NAS，或安装了 WSL2 与 Docker Desktop 的 Windows 电脑。部署面板后，在浏览器里创建管理员、安装游戏、选择农场存档并启动服务器，就可以邀请朋友通过 IP 直连。
 
 适合这些场景：
 
@@ -86,7 +86,9 @@ http://你的服务器IP:8090
 1. 创建第一个管理员账号。
 2. 安装 Stardew Valley，并完成 Steam Guard 验证。
 3. 新建农场，或上传已有的多人存档。
-4. 启动服务器，复制邀请码给朋友。
+4. 启动服务器，在「总览」复制「局域网直连」地址，发给能访问该地址的朋友。
+
+Steam 邀请码是可选功能。v0.7.2 全新实例缺少首次启用入口，见 [Issue #13](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/issues/13)。[世界设置中的新开关](website/docs/handbook/settings.md#邀请码入口)尚未发布。
 
 ### Windows + Docker Desktop
 
@@ -105,7 +107,7 @@ NAS 用户也优先使用 SSH 一键部署；只有非常熟悉 Docker 图形界
 
 安装结束后，大多数操作都可以留在 Web 面板内完成：
 
-- 在「总览」查看运行状态、当前存档和邀请码。
+- 在「总览」查看运行状态、当前存档和直连地址。已启用 Steam 邀请码的世界也可在这里查看邀请码。
 - 在「服务器」启停服务、发送公告和查看控制台输出。
 - 在「存档」上传、切换、下载或恢复农场。
 - 在「玩家」查看在线成员及其游戏内位置。

@@ -208,6 +208,7 @@ export function ServerControlPage({ user, instanceState, dashboardData, onNaviga
         dashboardData={dashboardData}
         className="sd-server-summary-card"
         canEditPlayerLimit={isAdmin}
+        canManageSteamInvite={isAdmin}
         onEditPlayerLimit={() => { void openRuntimeSettings() }}
       />
 

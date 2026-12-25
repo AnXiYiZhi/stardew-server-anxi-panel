@@ -16,6 +16,7 @@ import {
   shouldRestartSteamInvitePolling,
   steamInvitePollBudgetExhausted,
   steamInvitePresentation,
+  steamInviteSetupAction,
 } from '../src/games/stardew/steam-invite-state.ts'
 import type { InstallationDiagnostic, InstanceState, Job, JobLog, JobStatus } from '../src/types.ts'
 
@@ -40,15 +41,17 @@ assert.match(apiSource, /\/install`, \{\s*method: 'POST',\s*body,/)
 assert.match(gameInstallRailSource, /const body\s*=\s*reuseCredentials\s*\?\s*\{\s*reuseCredentials:\s*true\s*\}\s*:\s*\{\s*steamUsername,\s*steamPassword,\s*vncPassword\s*\}/, 'saved credentials and edited credentials must produce distinct install payloads')
 assert.match(gameInstallRailSource, /installInstance\(\s*body,\s*targetId\s*\)/, 'both install paths must use the selected instance')
 assert.match(gameInstallRailSource, /async function submitInstall\([\s\S]*?await startInstall\(false\)/, 'the credential form must submit its edited values')
-assert.match(gameInstallRailSource, /!authOnly\s*\?\s*<button[^>]*onClick=\{\(\) => void startInstall\(true\)\}/, 'saved-credential retry must be available only for game installation')
+assert.match(gameInstallRailSource, /presentation\.mode === 'failed' && !authOnly \? \(\s*<span className="game-install-actions">\s*<button[^>]*onClick=\{\(\) => void startInstall\(true\)\}/, 'saved-credential retry must be available only for game installation')
 assert.doesNotMatch(apiSource, /forceReauth/)
 assert.match(gameInstallRailSource, /sourceInstallation\.reason === 'required_files_missing'/)
 assert.match(gameInstallRailSource, /sourceState\?\.driverPhase === 'install_verification_failed'/)
 assert.match(gameInstallRailSource, /liveState\?\.installationDiagnostic\?\.requiredFiles === 'missing'/)
 assert.doesNotMatch(steamAuthHookSource, /session|只启动一次性 SteamAuth 授权容器/)
-assert.match(steamAuthHookSource, /const response = await steamAuthLogin\(\)/)
-assert.match(steamAuthHookSource, /onStarted\?\.\(response\.jobId\)/)
-assert.match(steamAuthHookSource, /onNavigate\('install', \{ installJobId: response\.jobId \}\)/)
+assert.match(steamAuthHookSource, /const response = await steamAuthLogin\(targetId\)/)
+assert.match(steamAuthHookSource, /job\.type !== 'stardew_steam_auth'[\s\S]*?job\.targetId !== targetId/)
+assert.match(steamAuthHookSource, /onStarted\?\.\(jobId\)/)
+assert.match(steamAuthHookSource, /onNavigate\('install', \{ installJobId: jobId \}\)/)
+assert.doesNotMatch(gameInstallRailSource, /启用 Steam 邀请码|<SteamInviteSetup/)
 assert.equal(routeToPath('install', { installJobId: 'job_auth_new' }), '/instances/stardew/install?jobId=job_auth_new')
 assert.equal(
   installFailureDisplayMessage('credentials_required', 'credentials_required', '', undefined, null, []),
@@ -245,6 +248,41 @@ function instanceState(
     steamInviteEnabled: false,
     ...overrides,
   }
+}
+
+for (const state of ['game_installed', 'save_required', 'ready_to_start', 'stopped']) {
+  const fresh = instanceState(state, state, { steamInviteAuthState: 'disabled' })
+  assert.equal(steamInviteSetupAction(fresh, true), null, state)
+  const shown = { ...fresh, steamInviteSetupVisible: true }
+  assert.equal(steamInviteSetupAction(shown, true), 'enable', state)
+  assert.equal(steamInviteSetupAction(shown, false), null)
+  assert.equal(shouldPollSteamInvite(shown, true, null, 'disabled'), false)
+}
+for (const state of ['uninitialized', 'installing', 'error']) {
+  assert.equal(steamInviteSetupAction({ ...instanceState(state), steamInviteSetupVisible: true }, true), null, state)
+}
+for (const state of ['starting', 'running', 'stopping']) {
+  assert.equal(steamInviteSetupAction({ ...instanceState(state), steamInviteSetupVisible: true }, true), 'stop-first')
+}
+const stopped = { ...instanceState('stopped'), steamInviteSetupVisible: true }
+assert.equal(steamInviteSetupAction({ ...stopped, installationDiagnostic: installationDiagnostic({ serverContainer: 'running' }) }, true), 'stop-first')
+assert.equal(shouldPollSteamInvite({ state: 'running', steamInviteEnabled: true, steamInviteSetupVisible: false }, true, null, null), false)
+assert.equal(shouldPollSteamInvite({ state: 'running', steamInviteEnabled: true }, true, null, null), true)
+assert.equal(steamInviteSetupAction(null, true), null)
+assert.equal(steamInviteSetupAction({ ...stopped, maintenance: { operationId: 'op', phase: 'prepare', message: '' } }, true), null)
+for (const diagnostic of [
+  installationDiagnostic({ requiredFiles: 'missing' }),
+  installationDiagnostic({ status: 'not_installed' }),
+]) {
+  assert.equal(steamInviteSetupAction({ ...stopped, installationDiagnostic: diagnostic }, true), null)
+}
+for (const [auth, action] of [
+  ['pending', 'retry'], ['failed', 'retry'], ['authorizing', 'resume'], ['cleanup_pending', null], ['ready', null],
+] as const) {
+  const enabled = { ...stopped, steamInviteEnabled: true, steamInviteAuthState: auth }
+  assert.equal(steamInviteSetupAction(enabled, true), action, auth)
+  assert.equal(steamInviteSetupAction(enabled, false), null)
+  assert.equal(steamInviteSetupAction({ ...enabled, steamInviteSetupVisible: false }, true), null)
 }
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {

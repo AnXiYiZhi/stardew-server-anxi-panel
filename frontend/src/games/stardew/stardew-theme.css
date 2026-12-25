@@ -202,6 +202,34 @@
   color: #fff5d6;
 }
 
+.sd-invite-setup {
+  justify-self: start;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.sd-invite-start {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--sd-brown-dark);
+}
+
+.sd-invite-start p {
+  margin: 4px 0 0;
+  color: var(--sd-brown-light);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sd-invite-start [role="alert"] {
+  grid-column: 1 / -1;
+  color: #942b1c;
+  overflow-wrap: anywhere;
+}
+
 /* 危险按钮（md 默认档）：删除/清空/踢出/封禁/危险确认统一用它 */
 .sd-btn-delete {
   --sd-button-skin: var(--sd-button-red-skin);

@@ -63,7 +63,7 @@ http://NAS局域网IP:8090
 7. 首次进入面板后创建管理员账号，再进入安装页使用 SteamCMD 安装 Stardew（详见 [首次进入面板](/guide/first-login)）。SteamCMD 只在安装或修复时使用，不需要作为常驻服务运行。
 
 ::: tip 邀请码是可选能力
-全新实例默认使用局域网 / IP 直连，不需要 SteamAuth。不要在上面的 Panel Compose 中手工添加 `steam-auth`：只有管理员在安装页主动启用 Steam 邀请码后，面板才会按需准备和维护 Auth；未启用时缺少 Auth 镜像或容器不会影响启动、存档、Mod、备份和直连。
+全新实例默认使用局域网 / IP 直连，不需要 SteamAuth。无需在 Panel Compose 中手工添加 `steam-auth`。管理员发起邀请码授权时，面板才会按需准备 Auth。缺少 Auth 镜像或容器不会影响未启用邀请码的世界启动、存档、Mod、备份和直连。首次启用的版本限制见[邀请码入口](/handbook/settings#邀请码入口)。
 :::
 
 ## 为什么这份 compose 只绑定 8090

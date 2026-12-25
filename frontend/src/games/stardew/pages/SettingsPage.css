@@ -378,6 +378,10 @@
   filter: drop-shadow(0 1px 0 rgba(63, 33, 12, 0.35));
 }
 
+.sd-invite-preference .sd-settings-section-title::before {
+  background-image: url('/assets/stardew/ui/topbar/icon_topbar_farm_image2_v2.png');
+}
+
 .sd-settings-version-section .sd-settings-section-title::before {
   background-image: url('/assets/stardew/ui/icons/icon_nav_install_package_image2.png');
 }

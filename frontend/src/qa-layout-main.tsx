@@ -35,6 +35,10 @@ const INSTANCE_CATALOG = params.get('instances') || 'multi'
 const CATALOG_DELAY_MS = params.get('catalogDelay') === 'slow' ? 1600 : 0
 const INITIAL_ROUTE = params.get('route')
 const STEAM_INVITE_ENABLED = params.get('steamInvite') === 'enabled'
+const inviteSetupByWorld = new Map<string, boolean>()
+if (params.get('steamInviteSetup') === 'visible') {
+  inviteSetupByWorld.set(INITIAL_ROUTE?.match(/^\/instances\/([^/]+)/)?.[1] ?? 'stardew', true)
+}
 if (SURFACE === 'app' && INITIAL_ROUTE?.startsWith('/')) window.history.replaceState(null, '', INITIAL_ROUTE)
 if (JUNIMO_WORKFLOW === 'race-retry' || JUNIMO_WORKFLOW === 'rollback-failed' || JUNIMO_CONFIG === 'repairable') window.confirm = () => true
 
@@ -795,21 +799,46 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     qaLibraryLifecycleReadsRemaining = 2
     return stopping ? jsonRes({ ok: true }) : jsonRes({ jobId: 'qa-library-lifecycle' })
   }
-  if (SURFACE === 'app' && /\/api\/instances\/[^/]+\/state$/.test(path)) {
+  const inviteTarget = path.match(/\/api\/instances\/([^/]+)\/steam-invite-setup$/)?.[1]
+  if (inviteTarget) {
+    if (method !== 'PUT') return jsonRes({ error: { code: 'method_not_allowed' } }, 405)
+    if (ROLE !== 'admin') return jsonRes({ error: { code: 'forbidden' } }, 403)
+    if (!instanceListFixture.instances.some(instance => instance.id === inviteTarget)) {
+      return jsonRes({ error: { code: 'instance_not_found' } }, 404)
+    }
+    let visible: unknown
+    try {
+      const body = input instanceof Request && init?.body === undefined ? await input.json() : JSON.parse(String(init?.body))
+      visible = body?.visible
+    } catch {
+      return jsonRes({ error: { code: 'invalid_body' } }, 400)
+    }
+    if (typeof visible !== 'boolean') return jsonRes({ error: { code: 'invalid_field' } }, 400)
+    inviteSetupByWorld.set(inviteTarget, visible)
+    return jsonRes({ steamInviteSetupVisible: visible })
+  }
+  const stateTarget = path.match(/\/api\/instances\/([^/]+)\/state$/)?.[1]
+  if (stateTarget) {
+    const targetState = {
+      ...instanceStateFixture,
+      instanceId: stateTarget,
+      steamInviteSetupVisible: inviteSetupByWorld.get(stateTarget) ?? (STEAM_INVITE_ENABLED || (INVITE_QA && stateTarget === INSTALL_TARGET)),
+    }
+    if (SURFACE !== 'app') return jsonRes(targetState)
     if (CATALOG_DELAY_MS > 0) await new Promise((resolve) => window.setTimeout(resolve, CATALOG_DELAY_MS))
-    if (path.includes('/river-farm/')) {
+    if (stateTarget === 'river-farm') {
       if (INVITE_QA) return jsonRes({
-        ...instanceStateFixture, instanceId: INSTALL_TARGET, name: baseInstanceListFixture[1].name,
+        ...targetState, name: baseInstanceListFixture[1].name,
         state: 'game_installed', driverPhase: qaInstallPhase, installationDiagnostic: diagnosticBase,
         stateMessage: null, steamInviteEnabled: true,
-        steamInviteAuthState: qaInstallJob?.status === 'succeeded' ? 'ready' : 'authorizing',
+        steamInviteAuthState: qaInstallJob?.status === 'succeeded' ? 'ready'
+          : qaInstallJob?.status === 'failed' ? 'failed' : 'authorizing',
       })
       if (qaInstallJob?.targetId === 'river-farm' && qaInstallJob.status === 'running') return jsonRes({
-        ...instanceStateFixture, instanceId: 'river-farm', state: 'installing', driverPhase: qaInstallPhase,
+        ...targetState, state: 'installing', driverPhase: qaInstallPhase,
       })
       return jsonRes({
-        ...instanceStateFixture,
-        instanceId: 'river-farm',
+        ...targetState,
         name: baseInstanceListFixture[1].name,
         state: 'save_required',
         stateMessage: '请创建或导入存档',
@@ -827,7 +856,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       if (qaLibraryLifecycleReadsRemaining === 0) qaLibraryLifecycleState = qaLibraryLifecycleFinalState
     }
     const response = jsonRes({
-      ...instanceStateFixture,
+      ...targetState,
       state: currentState === 'stopping' ? 'stopped' : currentState,
       stateMessage: installInProgress
         ? qaInstallPhase === 'steamcmd_guard_required'

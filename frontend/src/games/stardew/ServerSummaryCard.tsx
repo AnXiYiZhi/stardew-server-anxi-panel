@@ -10,6 +10,7 @@ type ServerSummaryCardProps = {
   dashboardData: StardewDashboardData
   className?: string
   canEditPlayerLimit: boolean
+  canManageSteamInvite: boolean
   onEditPlayerLimit?: () => void
 }
 
@@ -31,6 +32,7 @@ export function ServerSummaryCard({
   dashboardData,
   className,
   canEditPlayerLimit,
+  canManageSteamInvite,
   onEditPlayerLimit,
 }: ServerSummaryCardProps) {
   const state = instanceState?.state ?? null
@@ -150,7 +152,7 @@ export function ServerSummaryCard({
           <InviteCodeCard
             instanceState={instanceState}
             dashboardData={dashboardData}
-            canManageSteamInvite={canEditPlayerLimit}
+            canManageSteamInvite={canManageSteamInvite}
           />
         ) : null}
       </div>

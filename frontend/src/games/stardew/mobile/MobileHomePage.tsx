@@ -21,6 +21,7 @@ import { formatStardewAddress } from '../connection-address'
 import { steamInviteIsEnabled, steamInvitePresentation } from '../steam-invite-state'
 import type { SteamInvitePresentation } from '../steam-invite-state'
 import { useSteamAuthLogin } from '../useSteamAuthLogin'
+import { SteamInviteSetup } from '../InviteCodeCard'
 import './MobileHomePage.css'
 
 type MobileHomePageProps = Pick<StardewPageProps, 'user' | 'instanceState' | 'dashboardData'> & {
@@ -81,7 +82,7 @@ const SEASON_ZH: Record<string, string> = {
 function saveDate(save: SaveInfo): string {
   if (!save.gameYear) return '—'
   const season = SEASON_ZH[save.gameSeason?.toLowerCase() ?? ''] ?? save.gameSeason ?? '?'
-  return `第 ${save.gameYear} 年${season}季${save.gameDay ?? '?'} 日`
+  return `第${save.gameYear}年 · ${season}季${save.gameDay ?? '?'}日`
 }
 
 export function MobileHomePage({ user, instanceState, dashboardData, onUseDesktop }: MobileHomePageProps) {
@@ -105,14 +106,13 @@ export function MobileHomePage({ user, instanceState, dashboardData, onUseDeskto
   const [approveBusy, setApproveBusy] = useState(false)
   const [approveError, setApproveError] = useState<string | null>(null)
   const [approveMessage, setApproveMessage] = useState<string | null>(null)
+  function openAuthTask(route: StardewRoute, options?: StardewNavigateOptions) {
+    window.history.pushState({}, '', routeToPath(route, options, instanceState?.instanceId))
+    window.dispatchEvent(new PopStateEvent('popstate'))
+  }
   const steamAuth = useSteamAuthLogin({
     instanceState,
-    onNavigate: onUseDesktop
-      ? (route: StardewRoute, options?: StardewNavigateOptions) => {
-          window.history.pushState({}, '', routeToPath(route, options))
-          onUseDesktop()
-        }
-      : undefined,
+    onNavigate: openAuthTask,
     onStarted: () => {
       void dashboardData.refreshInstanceState()
       void dashboardData.refreshJobs()
@@ -431,23 +431,19 @@ export function MobileHomePage({ user, instanceState, dashboardData, onUseDeskto
 
   return (
     <div className="sd-mhome-wrap">
-      <section className="sd-panel sd-mhome-card">
-        <div className="sd-mhome-card-title">
-          <img src="/assets/stardew/ui/icons/icon_top_summary_save.png" alt="" />
-          服务器状态
+      <section className="sd-panel sd-mhome-card sd-mhome-summary" aria-label="服务器状态">
+        <div className="sd-mhome-scene" aria-hidden="true" />
+        <div className="sd-mhome-world">
+          <div className="sd-mhome-card-title">
+            <img src="/assets/stardew/ui/icons/icon_top_summary_save.png" alt="" />
+            <span>{activeSaveName}</span>
+          </div>
+          <span className="sd-mhome-status-value">
+            <span className={statusDotClass} aria-hidden="true" />
+            {statusText}
+          </span>
         </div>
         <div className="sd-mhome-status-grid">
-          <div className="sd-mhome-status-item">
-            <span className="sd-mhome-status-label">存档</span>
-            <span className="sd-mhome-status-value">{activeSaveName}</span>
-          </div>
-          <div className="sd-mhome-status-item">
-            <span className="sd-mhome-status-label">状态</span>
-            <span className="sd-mhome-status-value">
-              <span className={statusDotClass} aria-hidden="true" />
-              {statusText}
-            </span>
-          </div>
           <div className="sd-mhome-status-item">
             <span className="sd-mhome-status-label">在线玩家</span>
             <span className="sd-mhome-status-value">{playerSummary}</span>
@@ -456,19 +452,11 @@ export function MobileHomePage({ user, instanceState, dashboardData, onUseDeskto
             <span className="sd-mhome-status-label">游戏日期</span>
             <span className="sd-mhome-status-value">{gameDateText}</span>
           </div>
-          <button type="button" className="sd-mhome-status-item sd-mhome-status-item--version" onClick={dashboardData.openUpdateDialog}>
-            <span className="sd-mhome-status-label">面板版本</span>
-            <span className="sd-mhome-status-value">{currentPanelVersion}</span>
-          </button>
-          <button
-            type="button"
-            className={`sd-mhome-status-item sd-mhome-status-item--version sd-mhome-status-item--${updateSurface.tone}`}
-            onClick={dashboardData.openUpdateDialog}
-          >
-            <span className="sd-mhome-status-label">更新状态</span>
-            <span className="sd-mhome-status-value">{updateSurface.overviewText}</span>
-          </button>
         </div>
+        <div className="sd-mhome-lifecycle-list">
+          {renderLifecycleButtons()}
+        </div>
+        {actionError ? <div className="sd-notice sd-notice--error sd-mhome-notice">{actionError}</div> : null}
       </section>
 
       <section className="sd-panel sd-mhome-card">
@@ -528,6 +516,7 @@ export function MobileHomePage({ user, instanceState, dashboardData, onUseDeskto
             {hostCopied ? '已复制' : '复制'}
           </button>
         </div>
+        <SteamInviteSetup instanceState={instanceState} isAdmin={isAdmin} onNavigate={openAuthTask} />
         {copyFailed ? (
           <div className="sd-notice sd-notice--error sd-mhome-notice">复制失败，请手动选取文字。</div>
         ) : null}
@@ -594,16 +583,11 @@ export function MobileHomePage({ user, instanceState, dashboardData, onUseDeskto
         {approveError ? <div className="sd-notice sd-notice--error sd-mhome-notice">{approveError}</div> : null}
       </section>
 
-      <section className="sd-panel sd-mhome-card">
-        <div className="sd-mhome-card-title">
-          <img src="/assets/stardew/ui/icons/icon_button_play.png" alt="" />
-          快捷控制
-        </div>
-        <div className="sd-mhome-lifecycle-list">
-          {renderLifecycleButtons()}
-        </div>
-        {actionError ? <div className="sd-notice sd-notice--error sd-mhome-notice">{actionError}</div> : null}
-      </section>
+      <button type="button" className={`sd-mhome-version sd-mhome-version--${updateSurface.tone}`}
+        onClick={dashboardData.openUpdateDialog}>
+        <span>面板版本 {currentPanelVersion}</span>
+        <strong>{updateSurface.overviewText} ›</strong>
+      </button>
 
       {confirm ? (
         <div className="sd-mhome-confirm-overlay">
@@ -611,7 +595,7 @@ export function MobileHomePage({ user, instanceState, dashboardData, onUseDeskto
             {confirm.kind === 'stop' ? (
               <>
                 <h3>确认停止服务器</h3>
-                <p>{steamInviteEnabled
+                <p>{instanceState?.steamInviteEnabled === true
                   ? '停止服务器将断开所有玩家连接，Steam 邀请码将失效。'
                   : '停止服务器将断开所有玩家连接。'}</p>
                 <div className="sd-mhome-confirm-actions">

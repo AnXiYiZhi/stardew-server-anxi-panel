@@ -20,10 +20,11 @@
 - 如果长时间没反应，先确认 `.env` 里的 `STEAM_SERVICE_IMAGE` 使用的是面板维护的 CN 修补镜像（`anxiyizhi/junimo-steam-service-cn` 系列），再查看任务日志里是否有连接重试信息。
 - 反复登录失败时，可以先停止服务器，在"安装"页重新发起登录（不影响已下载的游戏文件）。
 
-## 邀请码一直"获取中…" 或显示 n/a
+## 找不到 Steam 邀请码入口，或一直显示「获取中」
 
-- 邀请码走 Steam SDR / Galaxy P2P 中继，这条链路本身可能因为网络环境不稳定而卡住，不代表服务器没启动成功。
-- 优先使用"玩家"页的**局域网邀请**（IP 直连）：面板默认开启 `Server.AllowIpConnections`，只要开放了 `UDP 24642`，好友可以直接用 IP 加入，不依赖邀请码。
+- v0.7.2 全新实例缺少首次启用入口，见 [Issue #13](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/issues/13)。[世界设置中的新开关](../../website/docs/handbook/settings.md#邀请码入口)尚未发布。
+- 已授权的世界若一直显示「获取中」，可能是 Steam SDR / Galaxy P2P 中继连接不稳定。
+- 可以在「总览」复制**局域网直连**地址。面板默认开启 `Server.AllowIpConnections`，请确认好友能访问对应游戏端口（默认 `UDP 24642`）。
 - 如果始终没有邀请码也没法用 IP 直连，先确认服务器容器确实处于运行状态（"服务器"页显示"运行中"）。
 
 ## 好友/局域网玩家进不去游戏

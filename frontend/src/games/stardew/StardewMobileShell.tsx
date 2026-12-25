@@ -4,6 +4,7 @@ import { stateLabel } from '../../core/helpers'
 import { routeToPath } from './stardew-routes'
 import type { StardewRoute } from './stardew-routes'
 import { useStardewDashboardData } from './useStardewDashboardData'
+import { SteamInvitePreference } from './SteamInvitePreference'
 import { FullStackMaintenanceView } from './FullStackMaintenanceView'
 import { panelUpdateSurface } from './panel-update-machine'
 import { useStardewLifecycleActions } from './useStardewLifecycleActions'
@@ -175,7 +176,10 @@ export function StardewMobileShell({ user, instanceId, onLogout, onUseDesktop, o
         ) : (
           <section className="sd-mshell-card sd-panel">
             <p className="sd-mshell-card-title">更多功能</p>
-            <p className="sd-mshell-card-hint">任务日志、诊断、安装和设置可在完整桌面版中使用。</p>
+            {user.role === 'admin' ? (
+              <SteamInvitePreference instanceState={dashboardData.instanceState} onSaved={dashboardData.applySteamInviteSetup} />
+            ) : null}
+            <p className="sd-mshell-card-hint">前往桌面版查看任务日志、诊断和安装选项。</p>
             <div className="sd-mshell-more-actions">
               <button type="button" className="sd-btn-green" onClick={onUseDesktop} disabled={!onUseDesktop}>
                 切换到完整桌面版

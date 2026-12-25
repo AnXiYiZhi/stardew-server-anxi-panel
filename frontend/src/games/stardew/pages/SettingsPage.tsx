@@ -13,6 +13,7 @@ import {
 } from '../../../api'
 import type { AuditLogEntry } from '../../../api'
 import type { PanelUser } from '../../../types'
+import { SteamInvitePreference } from '../SteamInvitePreference'
 import { errorMessage, formatDate } from '../../../core/helpers'
 import { ModalPortal } from '../../../core/ModalPortal'
 import type { StardewPageProps } from '../stardew-routes'
@@ -883,7 +884,7 @@ function PendingSettingsSection() {
 
 // ── SettingsPage ──────────────────────────────────────────────────────────────
 
-export function SettingsPage({ user, dashboardData }: StardewPageProps) {
+export function SettingsPage({ user, dashboardData, instanceState }: StardewPageProps) {
   const isAdmin = user.role === 'admin'
 
   return (
@@ -903,6 +904,9 @@ export function SettingsPage({ user, dashboardData }: StardewPageProps) {
       <div className="sd-settings-content-grid">
         <div className="sd-settings-stack">
           <VersionSection versionInfo={dashboardData.versionInfo} />
+          {isAdmin ? (
+            <SteamInvitePreference instanceState={instanceState} onSaved={dashboardData.applySteamInviteSetup} />
+          ) : null}
           <UserManagementSection currentUserId={user.id} isAdmin={isAdmin} isSuperAdmin={user.isSuperAdmin} />
           <PortSection isAdmin={isAdmin} />
           <PendingSettingsSection />

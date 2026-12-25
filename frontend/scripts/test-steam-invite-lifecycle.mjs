@@ -6,6 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
 import { fixturePort } from './fixture-port.mjs'
+import { activationEntry, installPath, testInviteActivation } from './steam-invite-activation.mjs'
+import { testInviteLayout } from './steam-invite-layout.mjs'
 
 // Runs the real hook in React StrictMode and a real DOM. PLAYWRIGHT_MODULE may
 // point to an existing workspace runtime; the application gains no dependency.
@@ -15,7 +17,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const entry = [
   "import React, { StrictMode, useState } from 'react'",
   "import { createRoot } from 'react-dom/client'",
-  "import { useStardewDashboardData } from '/src/games/stardew/useStardewDashboardData.ts'",
+  "import { useStardewDashboardData } from '/src/games/stardew/useStardewDashboardData.ts?invite-probe'",
   "import { markSessionAuthenticated } from '/src/auth-session-events.ts'",
   "function Probe({ id }) { const data = useStardewDashboardData(id); return React.createElement('output',null,JSON.stringify({code:data.inviteCode,status:data.inviteCodeStatus})) }",
   "function App() { const [id,setId]=useState('a'); const [on,setOn]=useState(true); window.fixture.switch=setId; window.fixture.unmount=()=>setOn(false); window.fixture.logout=()=>{markSessionAuthenticated();setOn(false)}; return on ? React.createElement(Probe,{id}) : React.createElement('output',null,'unmounted') }",
@@ -28,27 +30,36 @@ const server = await createServer({
     enforce: 'pre',
     resolveId(id, importer) {
       if (id === '/fixture.tsx') return '\0invite-entry.tsx'
-      if (id === './PanelUpdateProvider' && importer?.includes('useStardewDashboardData')) return '\0panel-update-stub'
+      if (id === '/activation.tsx') return '\0invite-activation.tsx'
+      // Only the isolated hook probe lacks a provider. The QA app uses the real one.
+      if (id === './PanelUpdateProvider' && importer?.includes('?invite-probe')) return '\0panel-update-stub'
     },
     load(id) {
-      if (process.env.INVITE_TEST_SOURCE && id.endsWith('/src/games/stardew/useStardewDashboardData.ts')) return readFileSync(process.env.INVITE_TEST_SOURCE, 'utf8')
+      if (process.env.INVITE_TEST_SOURCE && id.endsWith('/src/games/stardew/useStardewDashboardData.ts?invite-probe')) return readFileSync(process.env.INVITE_TEST_SOURCE, 'utf8')
       if (id === '\0invite-entry.tsx') return entry
+      if (id === '\0invite-activation.tsx') return activationEntry
       if (id === '\0panel-update-stub') return 'export const usePanelUpdate = () => ({})'
     },
     configureServer(s) {
       s.middlewares.use((req, res, next) => {
-        if (req.url !== '/invite-test') return next()
+        const activation = req.url === '/invite-setup-test' || req.url === installPath
+        if (!activation && req.url !== '/invite-test') return next()
         res.setHeader('Content-Type', 'text/html')
-        res.end('<!doctype html><title>Invite lifecycle</title><div id="root"></div><script type="module" src="/fixture.tsx"></script>')
+        const script = activation ? '/activation.tsx' : '/fixture.tsx'
+        res.end('<!doctype html><title>Invite lifecycle</title><div id="root"></div><script type="module" src="' + script + '"></script>')
       })
     },
   }],
 })
 await server.listen()
 const address = server.httpServer.address()
+console.log('Invite test port: ' + address.port)
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome', headless: true })
 const results = []
 try {
+  const origin = 'http://127.0.0.1:' + address.port
+  await testInviteActivation(browser, origin)
+  await testInviteLayout(browser, origin)
   for (const scenario of ['hidden cached first load', 'hide before state', 'hide during invite', 'live revoke and recover', 'switch stale response', 'logout stale response', 'unmount stale response', 'legacy ready', 'strict visible repeats']) {
     const context = await browser.newContext({ viewport: scenario === 'live revoke and recover' ? {width:390,height:844} : {width:1473,height:1033} })
     const page = await context.newPage()
@@ -85,7 +96,7 @@ try {
       else if (path.endsWith('/direct-connect')) body = { gamePort:24642 }
       await route.fulfill({ status:200, contentType:'application/json', body:JSON.stringify(body) }).catch(() => {})
     })
-    await page.goto('http://127.0.0.1:' + address.port + '/invite-test', { waitUntil:'domcontentloaded' })
+    await page.goto(origin + '/invite-test', { waitUntil:'domcontentloaded' })
     if (scenario === 'hide before state') {
       await page.waitForFunction(() => Boolean(window.fixture.switch))
       await page.evaluate(() => window.fixture.visibility('hidden'))

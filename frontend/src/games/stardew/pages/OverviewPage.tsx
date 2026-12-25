@@ -6,7 +6,7 @@ import type { InstancePasswordStatus, JunimoUpdateInfo, RuntimeComponentsInfo, S
 import { errorMessage, stateLabel, formatDate } from '../../../core/helpers'
 import { jobErrorSummary, jobEventLabel, shortEventTime } from '../../../core/job-presentation'
 import { ModalPortal } from '../../../core/ModalPortal'
-import { InviteCodeCard } from '../InviteCodeCard'
+import { InviteCodeCard, SteamInviteSetup } from '../InviteCodeCard'
 import { LanDirectConnectCard } from '../LanDirectConnectCard'
 import { ServerRuntimeSettingsDialog } from '../ServerRuntimeSettingsDialog'
 import { modIsSystemRuntime } from '../mod-visibility'
@@ -306,6 +306,7 @@ export function OverviewPage({ user, instanceId, instanceState, onNavigate, dash
         </div>
         <div className="sd-overview-connections">
           <LanDirectConnectCard dashboardData={dashboardData} />
+          <SteamInviteSetup instanceState={instanceState} isAdmin={isAdmin} onNavigate={onNavigate} />
           {instanceState?.steamInviteEnabled === true ? (
             <InviteCodeCard instanceState={instanceState} dashboardData={dashboardData} canManageSteamInvite={isAdmin} onNavigate={onNavigate} />
           ) : null}

@@ -68,6 +68,9 @@ func (s *Store) CompleteInstanceDeletion(ctx context.Context, id string) error {
 	if owned != 1 {
 		return ErrConflict
 	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM panel_settings WHERE key=?`, steamInviteSetupKey(id)); err != nil {
+		return err
+	}
 	for _, query := range []string{
 		`DELETE FROM instance_state WHERE instance_id=?`,
 		`DELETE FROM audit_logs WHERE target_type='job' AND target_id IN (SELECT id FROM jobs WHERE target_type='instance' AND target_id=?)`,

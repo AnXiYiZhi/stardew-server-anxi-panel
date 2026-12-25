@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { copyText } from './copy-text'
-import { steamInviteIsEnabled, steamInvitePresentation } from './steam-invite-state'
+import { steamInviteIsEnabled, steamInvitePresentation, steamInviteSetupAction } from './steam-invite-state'
+import { routeToPath } from './stardew-routes'
 import { useSteamAuthLogin } from './useSteamAuthLogin'
 import type { StardewDashboardData, StardewNavigateOptions, StardewRoute } from './stardew-routes'
 
@@ -12,6 +13,36 @@ type InviteCodeCardProps = {
   description?: string
   canManageSteamInvite?: boolean
   onNavigate?: (route: StardewRoute, options?: StardewNavigateOptions) => void
+}
+
+export function SteamInviteSetup({ instanceState, isAdmin, onNavigate }: {
+  instanceState: StardewDashboardData['instanceState']
+  isAdmin: boolean
+  onNavigate?: InviteCodeCardProps['onNavigate']
+}) {
+  const action = steamInviteSetupAction(instanceState, isAdmin)
+  const auth = useSteamAuthLogin({ instanceState, onNavigate })
+  if (!instanceState || !action || action === 'retry') return null
+  if (action === 'resume') {
+    return (
+      <a className="sd-btn-tan sd-invite-setup" href={routeToPath('install', undefined, instanceState.instanceId)}>
+        继续 Steam 授权
+      </a>
+    )
+  }
+  return (
+    <div className="sd-invite-start">
+      <div>
+        <strong>Steam 邀请码</strong>
+        <p>{action === 'stop-first' ? '请先停服，再登录 Steam' : '需重新登录 Steam 授权'}</p>
+      </div>
+      <button type="button" className="sd-btn-tan sd-invite-setup" aria-label="启用 Steam 邀请码"
+        disabled={auth.busy || auth.requiresStop} onClick={() => { void auth.login() }}>
+        {auth.busy ? '发起中…' : '启用'}
+      </button>
+      {auth.message ? <p role="alert">{auth.message}</p> : null}
+    </div>
+  )
 }
 
 export function InviteCodeCard({

@@ -1,3 +1,15 @@
+## 2026-12-25 邀请码入口与启停冲突
+
+实例存在进行中的启停或重启任务时，保存邀请码显示设置返回 HTTP 409 和 `lifecycle_in_progress`，保留原值。操作完成后可以再保存。其它存储错误仍返回 500。
+
+## 2026-12-23 按世界显示 Steam 邀请码授权入口（#13）
+
+- 管理员可在世界设置中选择是否显示授权入口。新世界默认隐藏。打开后，管理员可在总览或手机首页发起授权。初次安装游戏不提供启用按钮。
+- `GET /api/instances/:id/state` 新增布尔字段 `steamInviteSetupVisible`。同一世界的各设备读取同一个值。未保存设置时沿用 `steamInviteEnabled`，保留旧世界已有的授权和重试入口。管理员明确保存的 `false` 优先。仅凭显示设置不能判断是否已授权。
+- 管理员调用 `PUT /api/instances/:id/steam-invite-setup`，请求体为 `{"visible":true}` 或 `{"visible":false}`。成功返回 HTTP 200 和 `{"steamInviteSetupVisible":true}` 或对应的 `false`。世界由路径指定。缺值、空值、非布尔值和额外字段返回 400，未登录返回 401，普通用户返回 403，世界不存在返回 404。运行中的世界也能修改显示设置。创建、删除或全栈维护占用时返回 409。
+- `backend/internal/web/instance_handlers.go` 复用 `withStardewMutationOwnership`，保存后记录 `instance_steam_invite_setup_update`。存储层将显示偏好按世界 ID 写入现有 SQLite `panel_settings`，完成删除世界时在同一事务中移除该键，无需数据库迁移。
+- 保存设置不会改变 `STEAM_INVITE_ENABLED`、Steam 会话、游戏文件或服务状态，也不创建授权任务。只有管理员停服并确认启用，才调用原有 `POST /api/instances/:id/steam-auth/login`。HTTP 202 返回的 `jobId` 用于跟踪授权与 Steam Guard，最终授权状态以刷新后的 `/state` 为准。
+
 ## 2026-12-22 更新中心的 Control 目标版本
 
 - `GET /api/version` 返回可选的 `runtimeUpgrade.controlVersion`。`config.RuntimeUpgradePolicyForManifest` 从内置清单读取 `Control.Version`。字段只描述该面板携带的目标。已安装文件或运行进程的版本仍按各世界的实际检查结果判断。

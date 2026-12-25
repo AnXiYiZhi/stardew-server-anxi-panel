@@ -1,4 +1,33 @@
 import type { InstanceState, SteamInviteAuthState, SteamInviteStatus } from '../../types'
+import { classifyInstallationState } from './installation-state.ts'
+
+type InviteFlags = Pick<InstanceState, 'steamInviteSetupVisible' | 'steamInviteEnabled'>
+
+export function showsSteamInvite(state: InviteFlags | null | undefined): boolean {
+  return state?.steamInviteSetupVisible ?? (state?.steamInviteEnabled === true)
+}
+
+export function steamAuthRequiresStop(state: InstanceState | null | undefined): boolean {
+  return state?.state === 'running' || state?.state === 'starting' || state?.state === 'stopping'
+    || state?.installationDiagnostic?.serverContainer === 'running'
+}
+
+export function steamInviteSetupAction(
+  state: InstanceState | null | undefined,
+  isAdmin: boolean,
+): 'enable' | 'stop-first' | 'retry' | 'resume' | null {
+  if (!isAdmin || !state?.instanceId || state.maintenance || !showsSteamInvite(state)) return null
+  if (state.steamInviteEnabled && state.steamInviteAuthState === 'authorizing') return 'resume'
+  if (!classifyInstallationState(state).isInstalled) return null
+
+  const auth = state.steamInviteAuthState
+  const first = state.steamInviteEnabled === false && (!auth || auth === 'disabled')
+  if (steamAuthRequiresStop(state)) return first ? 'stop-first' : null
+  if (!['game_installed', 'save_required', 'ready_to_start', 'stopped'].includes(state.state)) return null
+  if (first) return 'enable'
+  if (state.steamInviteEnabled === true && (auth === 'pending' || auth === 'failed')) return 'retry'
+  return null
+}
 
 export type SteamInvitePresentation = {
   text: string
@@ -8,9 +37,9 @@ export type SteamInvitePresentation = {
 }
 
 export function steamInviteIsEnabled(
-  state: Pick<InstanceState, 'steamInviteEnabled'> | null | undefined,
+  state: InviteFlags | null | undefined,
 ): boolean {
-  return state?.steamInviteEnabled === true
+  return state?.steamInviteEnabled === true && showsSteamInvite(state)
 }
 
 export function isLiveSteamInviteStatus(status: SteamInviteStatus | null): boolean {
@@ -20,7 +49,7 @@ export function isLiveSteamInviteStatus(status: SteamInviteStatus | null): boole
 }
 
 export function shouldPollSteamInvite(
-  state: Pick<InstanceState, 'steamInviteEnabled' | 'state'> | null | undefined,
+  state: InviteFlags & Pick<InstanceState, 'state'> | null | undefined,
   requested: boolean,
   inviteCode: string | null,
   status: SteamInviteStatus | null,

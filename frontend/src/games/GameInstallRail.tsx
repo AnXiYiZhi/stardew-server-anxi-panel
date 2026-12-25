@@ -7,7 +7,6 @@ import {
   getJobs,
   getLatestJobLogs,
   installInstance,
-  steamAuthLogin,
   submitSteamGuardInput,
 } from '../api'
 import { errorMessage, isTerminalJobStatus } from '../core/helpers'
@@ -21,6 +20,8 @@ import {
 } from './stardew/install-progress-presentation'
 import { classifyInstallationState } from './stardew/installation-state'
 import { canonicalInstallPageJobs, reconcileJobSnapshots } from './stardew/install-state'
+import { steamInviteSetupAction } from './stardew/steam-invite-state'
+import { startOrResumeSteamAuth } from './stardew/useSteamAuthLogin'
 import { routeToPath } from './stardew/stardew-routes'
 
 type Navigate = (path: string, replace?: boolean) => void
@@ -63,7 +64,7 @@ export function GameInstallRail({
   const firstInputRef = useRef<HTMLInputElement | null>(null)
   const steamPasswordId = useId()
   const vncPasswordId = useId()
-  const [liveState, setLiveState] = useState<InstanceState | null>(sourceState)
+  const [liveState, setLiveState] = useState<InstanceState | null>(null)
   const [jobId, setJobId] = useState<string | null>(requestedInstallJobId ?? null)
   const [job, setJob] = useState<Job | null>(null)
   const [logs, setLogs] = useState<JobLog[]>([])
@@ -76,6 +77,7 @@ export function GameInstallRail({
   const [editingCredentials, setEditingCredentials] = useState(false)
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [jobsReady, setJobsReady] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [pollError, setPollError] = useState<string | null>(null)
   const [guardSubmitted, setGuardSubmitted] = useState(false)
@@ -85,6 +87,15 @@ export function GameInstallRail({
   const authOnly = job?.type === 'stardew_steam_auth'
   const requestGeneration = useRef(0)
   const pollingRequest = useRef<symbol | null>(null)
+  const authRequest = useRef<symbol | null>(null)
+
+  // Leaving the world or switching jobs must not let a late POST redirect the user.
+  useLayoutEffect(() => () => {
+    if (authRequest.current) {
+      authRequest.current = null
+      setBusy(false)
+    }
+  }, [targetId, requestedInstallJobId])
 
   useEffect(() => {
     if (requestedInstallJobId && requestedInstallJobId !== jobId) {
@@ -98,6 +109,7 @@ export function GameInstallRail({
   useEffect(() => {
     let canceled = false
     setLoading(true)
+    setJobsReady(false)
     setMessage(null)
     void Promise.all([getInstanceState(targetId), getJobs(undefined, { instanceId: targetId })])
       .then(([stateResponse, jobsResponse]) => {
@@ -109,6 +121,7 @@ export function GameInstallRail({
           requestedInstallJobId ?? null,
         )
         const candidate = requestedInstallJobId ? selected.selected : selected.active
+        setJobsReady(!selected.active || selected.active.id === candidate?.id)
         if (candidate) {
           setJob(current => current
             ? current.id === candidate.id ? reconcileJobSnapshots(current, candidate) : current
@@ -134,7 +147,7 @@ export function GameInstallRail({
         if (!canceled) setLiveState(nextState)
       })
       .catch(() => {
-        if (!canceled) setLiveState(sourceState)
+        if (!canceled) setLiveState(null)
       })
     return () => {
       canceled = true
@@ -153,7 +166,7 @@ export function GameInstallRail({
         getInstanceState(targetId),
       ])
       if (generation !== requestGeneration.current) return
-      if (jobResponse.job.targetType !== 'instance' || jobResponse.job.targetId !== targetId
+      if (jobResponse.job.id !== jobId || jobResponse.job.targetType !== 'instance' || jobResponse.job.targetId !== targetId
         || !['stardew_install', 'stardew_steam_auth'].includes(jobResponse.job.type)) {
         throw new Error('该任务不属于当前世界，请返回世界列表重新进入。')
       }
@@ -216,9 +229,9 @@ export function GameInstallRail({
   }, [presentation.mode])
 
   useEffect(() => {
-    onPresentationChange(showTask ? presentation : null)
+    onPresentationChange(showTask && !authOnly ? presentation : null)
     return () => onPresentationChange(null)
-  }, [onPresentationChange, presentation, showTask])
+  }, [authOnly, onPresentationChange, presentation, showTask])
 
   useLayoutEffect(() => {
     if (!showTask) firstInputRef.current?.focus({ preventScroll: true })
@@ -287,21 +300,39 @@ export function GameInstallRail({
     }
   }
 
-  async function retryWithCredentials() {
-    if (user.role !== 'admin' || busy) return
-    if (authOnly) {
-      setBusy(true)
-      setMessage(null)
-      try {
-        const response = await steamAuthLogin(targetId)
-        setJobId(response.jobId)
-        setJob(null)
-        setLogs([])
-        onNavigate(routeToPath('install', { installJobId: response.jobId }, targetId), true)
-      } catch (reason) { setMessage(errorMessage(reason)) }
-      finally { setBusy(false) }
-      return
+  // Only a failed authorization task can retry here. Installation never opts in.
+  const canRetryAuth = authOnly && presentation.mode === 'failed' && job?.id === jobId
+    && !loading && jobsReady && liveState?.instanceId === targetId
+    && steamInviteSetupAction(liveState, user.role === 'admin') === 'retry'
+
+  async function authorizeSteamInvite() {
+    if (!canRetryAuth || busy || authRequest.current) return
+    const request = Symbol()
+    authRequest.current = request
+    setBusy(true)
+    setMessage(null)
+    try {
+      const nextId = await startOrResumeSteamAuth(targetId)
+      if (authRequest.current !== request) return
+      setJobId(nextId)
+      setJob(null)
+      setLogs([])
+      setPollError(null)
+      setGuardSubmitted(false)
+      setGuardInput('')
+      onNavigate(routeToPath('install', { installJobId: nextId }, targetId), true)
+    } catch (reason) {
+      if (authRequest.current === request) setMessage(errorMessage(reason))
+    } finally {
+      if (authRequest.current === request) {
+        authRequest.current = null
+        setBusy(false)
+      }
     }
+  }
+
+  function retryWithCredentials() {
+    if (user.role !== 'admin' || busy || authOnly) return
     setEditingCredentials(true)
     setGuardInput('')
     setSteamPasswordVisible(false)
@@ -477,13 +508,31 @@ export function GameInstallRail({
       {needsGuardCode && guardSubmitted ? <span className="game-install-message" role="status">验证码已提交，请等待 Steam 验证；若提示无效，请输入最新验证码重新提交。</span> : null}
       {message || pollError ? <span className="game-install-message is-error" role="alert">{installationRequestErrorMessage(message || pollError)}</span> : null}
 
-      {presentation.mode === 'failed' ? (
+      {presentation.mode === 'failed' && !authOnly ? (
         <span className="game-install-actions">
-          {!authOnly ? <button type="button" className="game-install-retry" disabled={busy || user.role !== 'admin' || loading} onClick={() => void startInstall(true)}>{busy ? '正在重试…' : '重试安装'}</button> : null}
-          <button type="button" className="game-install-retry" disabled={busy || user.role !== 'admin'} onClick={() => void retryWithCredentials()}>{authOnly ? '重新授权' : '修改凭据并重试'}</button>
+          <button type="button" className="game-install-retry" disabled={busy || user.role !== 'admin' || loading} onClick={() => void startInstall(true)}>{busy ? '正在重试…' : '重试安装'}</button>
+          <button type="button" className="game-install-retry" disabled={busy || user.role !== 'admin'} onClick={retryWithCredentials}>修改凭据并重试</button>
         </span>
-      ) : presentation.mode === 'complete' ? (
-        <button type="button" className="game-install-retry" onClick={() => onNavigate('/games/stardew')}>选择世界</button>
+      ) : presentation.mode === 'complete' || (authOnly && presentation.mode === 'failed') ? (
+        <div className="game-install-complete">
+          {canRetryAuth ? (
+            <button type="button" className="game-install-invite" disabled={busy} onClick={() => void authorizeSteamInvite()}>
+              {busy ? '正在发起授权…' : '重新授权'}
+            </button>
+          ) : (
+            <div className="game-install-world">
+              <img src="/assets/stardew/ui/topbar/icon_topbar_farm_image2_v2.png" alt="" />
+              <span>当前世界</span>
+              <strong title={liveState?.name}>{liveState?.name || sourceState?.name || targetId}</strong>
+            </div>
+          )}
+          <button type="button" className="game-install-worlds" onClick={() => onNavigate('/games/stardew')}>
+            世界列表
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M2 8h11M8 3l5 5-5 5" />
+            </svg>
+          </button>
+        </div>
       ) : null}
     </section>
   )

@@ -1,3 +1,14 @@
+## 2026-12-25 #13 启停冲突回归
+
+`instance_handlers.go` 识别驱动包装后的 ErrLifecycleInProgress。新增 TestSteamInviteSetupRespectsActiveLifecycle，先复现了 500，再确认重启中返回 409 且无设置写入，完成后同一请求为 200。定向 Web 测试通过。下次改动写入保护时保留这组状态与错误码断言。
+
+## 2026-12-23 #13 世界设置与 Steam 首次授权
+
+- `backend/internal/web/instance_handlers.go` 在世界状态中返回 `steamInviteSetupVisible`。管理员通过 `PUT /api/instances/:id/steam-invite-setup` 提交 `{"visible":true}` 或 `{"visible":false}`，保存后跨设备生效。未设置时取 `steamInviteEnabled`，已保存的关闭选择优先。显示开关与实际登录分开，隐藏入口会保留已有授权。
+- `backend/internal/storage/settings.go` 复用 `panel_settings` 保存每个世界的布尔值。`instance_deletions.go` 在删除事务中按精确键清理。Web 层复用管理员校验、实例操作锁和 Junimo 的写入保护。切换显示不要求停服，不运行 SteamAuth，也不改游戏环境。
+- 从仓库根执行 `go -C backend test -count=1 -run '^Test(SteamInviteSetup|InstanceSteamInviteSetup|InstanceDeletionTransactionAndTombstone|SteamAuthLogin|SteamAuthGuardInput|InviteCodeDisabled)' ./internal/web ./internal/storage`。新增的 `steam_invite_setup_test.go` 覆盖权限、请求校验、维护冲突、跨世界隔离、已有授权和重复保存。`instance_deletions_test.go` 检查删除后的设置清理。
+- 联调时用两个世界和两个客户端核对入口显示。先验证默认隐藏和手动打开，再检查总览与手机首页。此时应保持 `steamInviteEnabled=false` 且没有新任务。管理员在已安装且已停服的目标世界点击启用后，核对 `POST /steam-auth/login` 返回的任务归属，按该任务跟踪 Steam Guard 和最终状态。真实 Steam 登录、取码及正式版本仍需各自验收记录。
+
 ## 2026-12-22 v0.8.7 发布接手
 
 - [候选 51065526187](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526187) 用时 26 分 11 秒，[正式提升 51109865135](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51109865135) 用时 98 秒。提交 `35bc552c023f` 的 `sha256:529f54270cf0f520ba11ae89762d510df4d91e5ad22e8fd33e87bfcd261fdde8` 已在三仓六个引用核对。正式冒烟和清理未报错。

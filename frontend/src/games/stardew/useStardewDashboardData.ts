@@ -565,6 +565,22 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
     setInviteCodeStatus(invitePollLastStatusRef.current)
   }, [updateInviteCode])
 
+  const applySteamInviteSetup = useCallback((worldId: string, visible: boolean) => {
+    const current = instanceStateRef.current
+    if (!dashboardMountedRef.current || !current || current.instanceId !== worldId || instanceId !== worldId) return
+    // The PUT is authoritative even if the next background read fails.
+    // Supersede reads started before the write, including any live code request.
+    const next = { ...current, steamInviteSetupVisible: visible }
+    instanceStateRef.current = next
+    setInstanceState(next)
+    steamInviteEnabledRef.current = steamInviteIsEnabled(next)
+    if (!steamInviteEnabledRef.current) {
+      inviteReadRef.current?.abort()
+      clearInviteCode()
+    }
+    void refreshInstanceState()
+  }, [clearInviteCode, instanceId, refreshInstanceState])
+
   const requestInviteCodeRefresh = useCallback(() => {
     if (!steamInviteEnabledRef.current) return
     inviteProjectionGenerationRef.current += 1
@@ -880,6 +896,7 @@ export function useStardewDashboardData(instanceId: string): StardewDashboardDat
     publicIPRefreshing,
     refreshAll,
     refreshInstanceState,
+    applySteamInviteSetup,
     refreshSaves,
     refreshMods,
     refreshPlayers,

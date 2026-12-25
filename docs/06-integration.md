@@ -1,3 +1,13 @@
+## 2026-12-25 v0.8.8 联调范围
+
+保存邀请码显示偏好在启停任务执行中返回 409 lifecycle_in_progress，无写入副作用，任务结束后可保存。scripts/tests/release_patch_features.py 在全新及升级后的隔离 Panel 通过真实 HTTP 写入新世界的显示开关，核对同一世界回读、旧授权继承、跨世界状态与游戏配置不变。失败保留回执，不自动重试写入。
+
+## 2026-12-23 #13 按世界显示入口与首次 Steam 授权（本地验证）
+
+- GET /api/instances/:id/state 新增 steamInviteSetupVisible。管理员通过 PUT /api/instances/:id/steam-invite-setup 提交布尔字段 visible，200 回传 steamInviteSetupVisible。设置存于 panel_settings，按世界隔离，删除世界时同事务清理。无记录时沿用 steamInviteEnabled，已启用的旧世界保留入口，新世界默认隐藏。关闭仅隐藏并停止前端取码，不改授权、容器或 IP 直连。
+- 桌面「设置」和手机「更多」的开关只控制显示。管理员在已安装且停服的世界从「总览」点「启用」才调用 POST /api/instances/:id/steam-auth/login。202 后使用返回的 jobId 跟踪原世界授权。409 install_in_progress 只续接已核对 ID、实例和任务类型的 stardew_steam_auth。验证码沿用原任务的 steam-guard/input。首次安装不显示入口。
+- 无头 Chrome 模拟 API 通过权限、非默认世界、保存后回读 503、双击、冲突、重试、Guard 续接和开关前后布局验证。web、storage、driver、jobs 四个包共 36 项顶层定向测试通过。未执行真实 Steam 登录或取码。
+
 ## 2026-12-22 更新中心联调
 
 - `GET /api/version` 的 `runtimeUpgrade.controlVersion` 是当前面板的内置目标。未知补丁先走面板更新，不展示旧面板的 Control 作为新补丁目标。已生成范围时使用 `GET /api/system/update/full-stack` 返回的精确目标。旧服务端无字段时不猜测版本。

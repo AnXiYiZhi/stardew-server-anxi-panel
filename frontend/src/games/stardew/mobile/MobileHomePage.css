@@ -1,7 +1,9 @@
 /* ── M2 移动端总览页：单列卡片流 ──────────────────────────────────────────── */
 
 .sd-mhome-wrap {
+  --home-inset: clamp(12px, 4vw, 18px);
   width: 100%;
+  min-width: 0;
   max-width: var(--sd-mobile-content-max-width, 1120px);
   display: flex;
   flex-direction: column;
@@ -9,181 +11,200 @@
   box-sizing: border-box;
 }
 
-.sd-mhome-card {
+.sd-mshell .sd-mhome-card {
   width: 100%;
+  min-width: 0;
   box-sizing: border-box;
-  padding: 12px;
+  padding: 14px var(--home-inset);
 }
 
 .sd-mhome-card-title {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin: 0 0 10px;
-  font-size: 14px;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 16px;
   font-weight: 800;
   color: var(--sd-brown-dark);
 }
 
 .sd-mhome-card-title img {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   image-rendering: pixelated;
   flex-shrink: 0;
 }
 
-.sd-mhome-title-tag {
-  margin-left: auto;
-}
+.sd-mhome-title-tag { margin-left: auto; }
 
 .sd-mhome-notice {
   margin-top: 8px;
-  font-size: 12px;
-  line-height: 1.5;
-  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 
-/* 状态摘要卡 */
+.sd-mhome-card .sd-notice--info {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--sd-brown-light);
+}
+
+.sd-mshell .sd-mhome-summary {
+  padding-top: 0;
+  overflow: hidden;
+}
+
+.sd-mhome-scene {
+  margin-inline: calc(-1 * var(--home-inset));
+  height: clamp(68px, 21vw, 116px);
+  background: url('/assets/stardew/ui/sprites/overview_banner_scene_image2.png') center / cover no-repeat;
+  border-bottom: 2px solid #9a652c;
+}
+
+.sd-mhome-world {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 0;
+  border-bottom: 1px solid #d7ba82;
+}
+
+.sd-mhome-world .sd-mhome-card-title {
+  margin: 0;
+  min-width: 0;
+  font-size: 19px;
+  overflow-wrap: anywhere;
+}
+
+.sd-mhome-world .sd-mhome-status-value {
+  flex: none;
+  font-size: 13px;
+}
 
 .sd-mhome-status-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0 14px;
 }
 
 .sd-mhome-status-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  align-content: start;
+  gap: 4px;
   min-width: 0;
 }
 
-button.sd-mhome-status-item--version {
-  appearance: none;
-  border: 1px solid #bc9255;
-  border-radius: 2px;
-  background: #f5dfad;
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+.sd-mhome-status-item + .sd-mhome-status-item {
+  border-left: 1px solid #d7ba82;
+  padding-left: var(--home-inset);
 }
 
-button.sd-mhome-status-item--version:focus-visible {
-  outline: 2px solid #a2682d;
-  outline-offset: -3px;
-}
-
-.sd-mhome-status-item--available {
-  border-color: #c75d32;
-  color: #a5301d;
-  background: #ffe1a8;
-}
-
-.sd-mhome-status-item--working { border-color: #4c8dae; background: #d8edf2; }
-.sd-mhome-status-item--rollback,
-.sd-mhome-status-item--error { border-color: #b44f36; background: #f5caa8; }
-.sd-mhome-status-item--restored { border-color: #bd8030; background: #f5d99a; }
-
-.sd-mhome-status-label {
-  font-size: 11px;
+.sd-mhome-status-label,
+.sd-mhome-invite-label {
+  font-size: 13px;
   color: var(--sd-brown-light);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .sd-mhome-status-value {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 14px;
+  gap: 6px;
+  font-size: clamp(13px, 3.8vw, 16px);
   font-weight: 800;
-  color: #2c1a0a;
+  color: var(--sd-brown-dark);
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-/* 邀请信息卡：与 PC 端 InviteCodeCard 同一套“羊皮纸双边框码值框”视觉，
-   标签、码值框、复制按钮同一行放得下，不拆成两行。 */
-
 .sd-mhome-invite-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
   align-items: center;
-  gap: 8px;
 }
 
-.sd-mhome-invite-row + .sd-mhome-invite-row {
-  margin-top: 10px;
+.sd-mhome-invite-row + .sd-mhome-invite-row,
+.sd-mhome-card .sd-invite-start,
+.sd-mhome-card > .sd-invite-setup {
+  margin-top: 12px;
 }
 
-.sd-mhome-invite-label {
-  flex-shrink: 0;
-  width: 54px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--sd-brown-light);
+.sd-mhome-invite-row + .sd-mhome-invite-row,
+.sd-mhome-card .sd-invite-start {
+  padding-top: 12px;
+  border-top: 1px solid #d7ba82;
 }
 
 .sd-mhome-invite-box {
-  flex: 1;
+  grid-column: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 4px 8px;
-  border: 3px double rgba(143, 91, 35, 0.46);
-  border-radius: 2px;
-  background: linear-gradient(180deg, #fff7cf, #ffe7aa);
-  box-shadow: inset 0 0 0 1px rgba(255, 252, 223, 0.9);
-  color: #1c7c29;
+  color: #315914;
   font-family: var(--sd-font-mono);
-  font-size: clamp(13px, 4vw, 17px);
-  font-weight: 900;
-  letter-spacing: 1px;
-  text-align: center;
-  text-shadow: 1px 1px 0 rgba(255, 247, 190, 0.94);
-  word-break: break-all;
+  font-size: clamp(14px, 4vw, 17px);
+  font-weight: 800;
   overflow-wrap: anywhere;
 }
 
 .sd-mhome-invite-box--muted {
-  border: 2px dashed rgba(128, 78, 34, 0.36);
-  background: rgba(255, 241, 196, 0.52);
-  box-shadow: none;
-  color: #8a6030;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0;
-  text-shadow: none;
+  color: var(--sd-brown-light);
+  font: inherit;
+  font-size: 13px;
 }
 
-/* 邀请码用绿色、局域网地址用棕色（沿用 .sd-btn-green/.sd-btn-tan 的既有配色区分），
-   但两个按钮必须同尺寸：用固定 width 而不是 min-width，避免“复制”/“已复制”文案
-   长度不同或 .sd-btn-green/.sd-btn-tan 各自的默认 min-width 不一致导致视觉上一大一小。 */
 .sd-mhome-copy-btn {
-  flex-shrink: 0;
-  width: 64px;
-  min-height: 44px;
-  padding: 0;
+  grid-column: 2;
+  grid-row: 1 / 3;
 }
 
-/* 快捷控制卡 */
+.sd-mhome-card .sd-mhome-copy-btn,
+.sd-mhome-card .sd-invite-start .sd-invite-setup {
+  min-width: 76px;
+  min-height: 44px;
+  white-space: nowrap;
+}
 
 .sd-mhome-lifecycle-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
 }
 
-.sd-mhome-lifecycle-btn {
+.sd-mshell .sd-mhome-card .sd-mhome-lifecycle-btn {
   width: 100%;
   min-height: 44px;
   min-width: 0;
 }
+
+.sd-mhome-lifecycle-btn:only-child { grid-column: 1 / -1; }
+
+.sd-mhome-version {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px var(--home-inset);
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sd-brown-light);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.sd-mhome-version strong { color: #42601b; }
+.sd-mhome-version--working strong { color: #245d87; }
+.sd-mhome-version--available strong,
+.sd-mhome-version--rollback strong,
+.sd-mhome-version--error strong { color: #96331d; }
 
 /* 待认证玩家卡 */
 

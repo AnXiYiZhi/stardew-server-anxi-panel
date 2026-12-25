@@ -6,6 +6,34 @@ import (
 	"testing"
 )
 
+func TestInstanceSteamInviteSetupDeletedWithWorld(t *testing.T) {
+	store, closeStore := newStorageTestStore(t)
+	defer closeStore()
+	ctx := context.Background()
+	for _, id := range []string{"world", "world-2"} {
+		if _, err := store.CreateInstance(ctx, CreateInstanceParams{
+			ID: id, DriverID: DefaultDriverID, Name: id, DataDir: "/instances/" + id, State: InstanceStateStopped,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetSteamInviteSetupVisible(ctx, id, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.BeginInstanceDeletion(ctx, "world", "world-2", "{}"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CompleteInstanceDeletion(ctx, "world"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SteamInviteSetupVisible(ctx, "world"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted world retained a visibility setting: %v", err)
+	}
+	if visible, err := store.SteamInviteSetupVisible(ctx, "world-2"); err != nil || !visible {
+		t.Fatalf("unrelated world visibility changed: visible=%t, err=%v", visible, err)
+	}
+}
+
 func TestInstanceDeletionTransactionAndTombstone(t *testing.T) {
 	s, closeStore := newStorageTestStore(t)
 	defer closeStore()

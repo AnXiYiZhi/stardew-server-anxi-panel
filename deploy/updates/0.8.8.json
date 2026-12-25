@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "version": "0.8.8",
+  "minimumUpdaterVersion": "0.7.3",
+  "title": "v0.8.8 · Steam 邀请码设置与手机总览",
+  "summary": "管理员可以按世界显示 Steam 邀请码授权入口。新世界默认隐藏，已有授权的世界继续可用。",
+  "changes": [
+    "在世界内打开「设置」，手机端打开「更多」，可选择「在首页显示 Steam 邀请码」。",
+    "显示入口后，停服并在「总览」点击「启用」完成 Steam 授权。关闭显示会保留已有授权。",
+    "服务器正在启停时，保存设置会提示等待当前操作完成。",
+    "安装完成页显示当前世界和「世界列表」。手机总览重新排列连接信息、复制按钮和底部导航。"
+  ],
+  "notices": [
+    {
+      "level": "info",
+      "title": "首次授权",
+      "message": "使用局域网或 IP 直连无需开启邀请码。打开显示开关不会自动登录 Steam。",
+      "requiresConfirmation": false
+    },
+    {
+      "level": "info",
+      "title": "升级顺序",
+      "message": "先完成面板更新。页面重连后，在更新中心核对游戏组件状态和涉及的世界。",
+      "requiresConfirmation": false
+    },
+    {
+      "level": "warning",
+      "title": "游戏组件升级需要停服",
+      "message": "如需迁移游戏运行栈，在线玩家会断开。请提前通知玩家并确认备份可用。",
+      "requiresConfirmation": true
+    },
+    {
+      "level": "warning",
+      "title": "确认 Mod 兼容性",
+      "message": "现有 Mod 和配置会保留，部分第三方 Mod 可能需要更新，请提前确认兼容性。",
+      "requiresConfirmation": true
+    }
+  ],
+  "blocked": false
+}

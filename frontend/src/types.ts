@@ -474,6 +474,8 @@ export type InstanceState = {
   // Authoritative persisted user intent. Invite UI and background fetches must
   // use this flag instead of inferring opt-in from login state or a cached code.
   steamInviteEnabled: boolean
+  // Independent world preference. Older panels only returned the authorization flag.
+  steamInviteSetupVisible?: boolean
   steamInviteAuthState?: SteamInviteAuthState
   // Durable UI flag: true after steam-auth login succeeds; cleared when server logs prove steam-auth has no account.
   steamAuthLoggedIn?: boolean

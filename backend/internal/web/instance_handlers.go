@@ -38,25 +38,26 @@ type instanceResponse struct {
 }
 
 type instanceStateResponse struct {
-	Maintenance            *sj.FullStackMaintenance   `json:"maintenance,omitempty"`
-	InstanceID             string                     `json:"instanceId"`
-	DriverID               string                     `json:"driverId"`
-	Name                   string                     `json:"name"`
-	State                  string                     `json:"state"`
-	StateMessage           *string                    `json:"stateMessage"`
-	DriverPhase            string                     `json:"driverPhase"`
-	UpdatedAt              string                     `json:"updatedAt"`
-	SteamInviteEnabled     bool                       `json:"steamInviteEnabled"`
-	SteamInviteAuthState   string                     `json:"steamInviteAuthState"`
-	SteamAuthLoggedIn      bool                       `json:"steamAuthLoggedIn"`
-	SteamAuthReady         bool                       `json:"steamAuthReady"`
-	InviteCode             string                     `json:"inviteCode,omitempty"`
-	UIStatus               string                     `json:"uiStatus"`
-	UIStatusUpdatedAt      string                     `json:"uiStatusUpdatedAt"`
-	StatusSource           controlStatusSnapshot      `json:"statusSource"`
-	PlayersSource          controlPlayersSnapshot     `json:"playersSource"`
-	RuntimeDiagnostic      runtimeDiagnostic          `json:"runtimeDiagnostic"`
-	InstallationDiagnostic *sj.InstallationDiagnostic `json:"installationDiagnostic,omitempty"`
+	Maintenance             *sj.FullStackMaintenance   `json:"maintenance,omitempty"`
+	InstanceID              string                     `json:"instanceId"`
+	DriverID                string                     `json:"driverId"`
+	Name                    string                     `json:"name"`
+	State                   string                     `json:"state"`
+	StateMessage            *string                    `json:"stateMessage"`
+	DriverPhase             string                     `json:"driverPhase"`
+	UpdatedAt               string                     `json:"updatedAt"`
+	SteamInviteEnabled      bool                       `json:"steamInviteEnabled"`
+	SteamInviteSetupVisible bool                       `json:"steamInviteSetupVisible"`
+	SteamInviteAuthState    string                     `json:"steamInviteAuthState"`
+	SteamAuthLoggedIn       bool                       `json:"steamAuthLoggedIn"`
+	SteamAuthReady          bool                       `json:"steamAuthReady"`
+	InviteCode              string                     `json:"inviteCode,omitempty"`
+	UIStatus                string                     `json:"uiStatus"`
+	UIStatusUpdatedAt       string                     `json:"uiStatusUpdatedAt"`
+	StatusSource            controlStatusSnapshot      `json:"statusSource"`
+	PlayersSource           controlPlayersSnapshot     `json:"playersSource"`
+	RuntimeDiagnostic       runtimeDiagnostic          `json:"runtimeDiagnostic"`
+	InstallationDiagnostic  *sj.InstallationDiagnostic `json:"installationDiagnostic,omitempty"`
 }
 
 type composeExecPipeDocker interface {
@@ -532,6 +533,14 @@ func (s *server) handleInstanceByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleInstanceInstall(w, r, instanceID)
+		return
+	}
+	if len(parts) == 2 && parts[1] == "steam-invite-setup" {
+		if r.Method != http.MethodPut {
+			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+			return
+		}
+		s.handleInstanceSteamInviteSetup(w, r, instanceID)
 		return
 	}
 	if len(parts) == 2 && parts[1] == "steam-credentials" {
@@ -1017,6 +1026,48 @@ func (s *server) handleInstanceState(w http.ResponseWriter, r *http.Request, ins
 	writeJSON(w, http.StatusOK, s.makeInstanceStateResponse(r.Context(), instance))
 }
 
+func (s *server) handleInstanceSteamInviteSetup(w http.ResponseWriter, r *http.Request, instanceID string) {
+	actor, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	instance, ok := s.loadInstance(w, r, instanceID)
+	if !ok {
+		return
+	}
+	if instance.DriverID != sj.DriverID {
+		writeError(w, http.StatusBadRequest, "unsupported_driver", "此世界不支持 Steam 邀请码。")
+		return
+	}
+	var body struct {
+		Visible *bool `json:"visible"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Visible == nil {
+		writeError(w, http.StatusBadRequest, "invalid_field", "请指定是否显示 Steam 邀请码入口。")
+		return
+	}
+	visible := *body.Visible
+	if err := s.withStardewMutationOwnership(r.Context(), instance, func() error {
+		return s.store.SetSteamInviteSetupVisible(r.Context(), instance.ID, visible)
+	}); err != nil {
+		if errors.Is(err, sj.ErrLifecycleInProgress) {
+			writeError(w, http.StatusConflict, "lifecycle_in_progress", "服务器操作正在进行，请等待操作完成后再修改邀请码显示设置。")
+			return
+		}
+		if writeStardewMutationGuardConflict(w, err) {
+			return
+		}
+		s.logger.Error("failed to save Steam invite setup visibility", "instance", instance.ID, "error", err)
+		writeError(w, http.StatusInternalServerError, "settings_update_failed", "无法保存 Steam 邀请码入口设置。")
+		return
+	}
+	s.auditLog(r, &actor, "instance_steam_invite_setup_update", "instance", instance.ID, auditMetadata("visible", strconv.FormatBool(visible)))
+	writeJSON(w, http.StatusOK, map[string]bool{"steamInviteSetupVisible": visible})
+}
+
 func (s *server) handleInstanceStatus(w http.ResponseWriter, r *http.Request, instanceID string) {
 	if _, ok := s.requireAuth(w, r); !ok {
 		return
@@ -1187,27 +1238,35 @@ func (s *server) makeInstanceStateResponse(ctx context.Context, instance storage
 		}
 	}
 	steamInviteEnabled := sjconfig.SteamInviteEnabled(instance.DataDir)
+	setupVisible, err := s.store.SteamInviteSetupVisible(ctx, instance.ID)
+	if errors.Is(err, storage.ErrNotFound) {
+		// Keep existing invite flows reachable until an administrator chooses.
+		setupVisible = steamInviteEnabled
+	} else if err != nil {
+		s.logger.Warn("failed to read Steam invite setup visibility", "instance", instance.ID, "error", err)
+	}
 	inviteCode := visibleInviteCode(instance, steamInviteEnabled)
 	return instanceStateResponse{
-		Maintenance:            maintenance,
-		InstanceID:             instance.ID,
-		DriverID:               instance.DriverID,
-		Name:                   instance.Name,
-		State:                  instance.State,
-		StateMessage:           nullableString(instance.StateMessage),
-		DriverPhase:            instance.DriverPhase,
-		UpdatedAt:              instance.UpdatedAt,
-		SteamInviteEnabled:     steamInviteEnabled,
-		SteamInviteAuthState:   sjconfig.SteamInviteAuthState(instance.DataDir),
-		SteamAuthLoggedIn:      sjconfig.SteamAuthLoggedIn(instance.DataDir),
-		SteamAuthReady:         s.probeSteamAuthReady(ctx, instance),
-		InviteCode:             inviteCode,
-		UIStatus:               uiStatus,
-		UIStatusUpdatedAt:      uiStatusUpdatedAt,
-		StatusSource:           statusSource,
-		PlayersSource:          playersSource,
-		RuntimeDiagnostic:      runtimeDiagnostic,
-		InstallationDiagnostic: installationDiagnostic,
+		Maintenance:             maintenance,
+		InstanceID:              instance.ID,
+		DriverID:                instance.DriverID,
+		Name:                    instance.Name,
+		State:                   instance.State,
+		StateMessage:            nullableString(instance.StateMessage),
+		DriverPhase:             instance.DriverPhase,
+		UpdatedAt:               instance.UpdatedAt,
+		SteamInviteEnabled:      steamInviteEnabled,
+		SteamInviteSetupVisible: setupVisible,
+		SteamInviteAuthState:    sjconfig.SteamInviteAuthState(instance.DataDir),
+		SteamAuthLoggedIn:       sjconfig.SteamAuthLoggedIn(instance.DataDir),
+		SteamAuthReady:          s.probeSteamAuthReady(ctx, instance),
+		InviteCode:              inviteCode,
+		UIStatus:                uiStatus,
+		UIStatusUpdatedAt:       uiStatusUpdatedAt,
+		StatusSource:            statusSource,
+		PlayersSource:           playersSource,
+		RuntimeDiagnostic:       runtimeDiagnostic,
+		InstallationDiagnostic:  installationDiagnostic,
 	}
 }
 

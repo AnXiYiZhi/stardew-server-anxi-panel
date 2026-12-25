@@ -139,6 +139,38 @@ def record_install_evidence(directory, name, value):
     return {"file": name, "sha256": hashlib.sha256(payload).hexdigest(), "bytes": len(payload)}
 
 
+def verify_invite_setup(request, endpoint, evidence_dir):
+    """Exercise the real Panel, never log in to Steam or mutate the source world."""
+    source = "/api/instances/stardew"
+
+    def read_flags(base):
+        status, _, raw = request(base + "/state")
+        require(status == 200, f"invite setup state returned HTTP {status}")
+        state = json.loads(raw)
+        require(state["instanceId"] == base.rsplit("/", 1)[1], "invite setup read the wrong world")
+        return state["steamInviteSetupVisible"], state["steamInviteEnabled"], state["steamInviteAuthState"]
+
+    source_flags = read_flags(source)
+    require(type(source_flags[1]) is bool and source_flags[0] is source_flags[1],
+            "a world without a preference must retain its invite intent")
+    initial = read_flags(endpoint)
+    require(initial[0] is False and initial[1] is False, "new world must hide Steam invite setup")
+    for step, visible in enumerate((True, False), 1):
+        path = endpoint + "/steam-invite-setup"
+        record_install_evidence(evidence_dir, f"invite-{step}.intent.private.json",
+                                {"path": path, "method": "PUT", "visible": visible, "automaticReplay": False})
+        status, _, raw = request(path, {"visible": visible}, method="PUT")
+        record_install_evidence(evidence_dir, f"invite-{step}.private.json",
+                                {"httpStatus": status, "rawHex": raw.hex()})
+        require(status == 200, f"invite setup save returned HTTP {status}")
+        require(json.loads(raw)["steamInviteSetupVisible"] is visible, "wrong invite setting acknowledged")
+        actual = read_flags(endpoint)
+        require(actual[0] is visible and actual[1] is False and actual[2] == initial[2],
+                "saving visibility changed authorization or failed to persist")
+        require(read_flags(source) == source_flags, "saving visibility affected the source world")
+    print("patch E2E: Steam invite visibility defaults, enable/hide and world isolation passed", flush=True)
+
+
 def install_cause_tokens(logs):
     messages = "\n".join(str(line.get("message", "")) for line in logs).lower()
     known = ("Junimo .140 installation image does not match its fixed digest", "ERROR (Invalid Password)",
@@ -249,6 +281,8 @@ def main():
     original = env_path.read_bytes()
     initial_env = dict(line.split("=", 1) for line in original.decode("utf-8").splitlines() if "=" in line and not line.startswith("#"))
     require(initial_env.get("STEAM_INVITE_ENABLED", "").strip().strip("\"'") == "false", "new install world inherited runtime Auth authorization")
+    verify_invite_setup(request, install_endpoint, Path(args.data_dir) / "patch-api-evidence")
+    require(env_path.read_bytes() == original, "invite visibility modified the world's game configuration")
     require(not docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + args.install_world_id,
                        "--filter", "label=com.docker.compose.service=steam-auth"), "new install world already has an Auth container")
     before_volumes = set(docker("volume", "ls", "--format", "{{.Name}}").splitlines())

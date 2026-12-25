@@ -16,6 +16,45 @@ MANIFEST = json.loads((ROOT / "backend/internal/games/stardew_junimo/config/runt
 
 
 class PatchFixtureTests(unittest.TestCase):
+    def test_invite_visibility_on_fresh_and_upgraded_panels(self):
+        endpoint = "/api/instances/stardew-2"
+        for authorized in (False, True):
+            with self.subTest(authorized=authorized), tempfile.TemporaryDirectory() as directory:
+                writes = []
+
+                def request(path, body=None, method=None):
+                    if method == "PUT":
+                        self.assertEqual(path, endpoint + "/steam-invite-setup")
+                        writes.append(body["visible"])
+                        payload = {"steamInviteSetupVisible": writes[-1]}
+                    else:
+                        self.assertTrue(path.endswith("/state"))
+                        source = path == "/api/instances/stardew/state"
+                        payload = {"instanceId": path.split("/")[3], "steamInviteEnabled": source and authorized,
+                                   "steamInviteAuthState": "ready" if source and authorized else "disabled",
+                                   "steamInviteSetupVisible": authorized if source else bool(writes and writes[-1])}
+                    return 200, {}, json.dumps(payload).encode()
+
+                PATCH.verify_invite_setup(request, endpoint, Path(directory))
+                self.assertEqual(writes, [True, False])
+
+    def test_invite_write_conflict_is_recorded_without_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            writes = []
+
+            def request(path, body=None, method=None):
+                if method == "PUT":
+                    writes.append(path)
+                    return 409, {}, b'{"error":{"code":"lifecycle_in_progress"}}'
+                return 200, {}, json.dumps({"instanceId": path.split("/")[3], "steamInviteEnabled": False,
+                                            "steamInviteSetupVisible": False, "steamInviteAuthState": "disabled"}).encode()
+
+            with self.assertRaisesRegex(RuntimeError, "HTTP 409"):
+                PATCH.verify_invite_setup(request, "/api/instances/stardew-2", Path(directory))
+            self.assertEqual(len(writes), 1)
+            evidence = json.loads((Path(directory) / "invite-1.private.json").read_text(encoding="utf-8"))
+            self.assertEqual(evidence["httpStatus"], 409)
+
     def test_install_response_is_preserved_before_status_or_json_assertion(self):
         tree = ast.parse((ROOT / "scripts/tests/release_patch_features.py").read_text(encoding="utf-8"))
         main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")

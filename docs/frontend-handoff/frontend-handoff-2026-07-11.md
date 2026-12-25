@@ -1,3 +1,10 @@
+## 2026-12-23 #13 从世界内选择显示邀请码（本地修复，未发布）
+
+- SettingsPage 和 StardewMobileShell 的「更多」共用 SteamInvitePreference。管理员在当前世界打开「在首页显示 Steam 邀请码」后，OverviewPage、MobileHomePage 才提供首次授权。GameInstallRail 保留独立授权任务的 Guard 和失败重试。安装完成只显示「世界列表」。手机状态、控制、直连信息和底栏分区，避免标签和按钮挤压。
+- PUT /api/instances/:id/steam-invite-setup 返回成功后，useStardewDashboardData 按实例应用确认值并更新状态，即使后续读取失败也不会回退。steam-invite-state 区分入口可见性与真实授权。只有已授权或已发起授权且允许显示时才展示已有邀请码状态。关闭开关保留会话。
+- frontend 下 npm run test:install-state、test:game-library、test:lifecycle-action-state、test:runtime-player-limit、test:responsive-layout、test:read-requests、test:panel-update、test:steam-invite-lifecycle 和 build 均通过。steam-invite-activation.mjs 和 steam-invite-layout.mjs 覆盖跨世界冲突、权限、重复点击、重试、保存后刷新失败、四个宽度的开关与导航，另有 9 项生命周期回归。
+- 后续真实验收请用非默认新世界，确认安装完成没有邀请码，管理员从设置打开显示，停服后在总览授权，再启动并取码。此次为模拟 API 浏览器验证和后端定向测试，未使用真实 Steam。
+
 ## 2026-12-22 v0.8.7 发布接手
 
 - [候选 51065526187](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51065526187) 用时 26 分 11 秒，[正式提升 51109865135](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51109865135) 用时 98 秒。提交 `35bc552c023f` 的 `sha256:529f54270cf0f520ba11ae89762d510df4d91e5ad22e8fd33e87bfcd261fdde8` 已在三仓六个引用核对。正式冒烟和清理未报错。

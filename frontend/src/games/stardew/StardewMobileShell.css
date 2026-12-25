@@ -167,9 +167,22 @@
 .sd-mshell-update--error { color: #ffe3bd; background: #9b432b; }
 .sd-mshell-update--restored { background: #d29a3d; }
 
-@media (max-width: 430px) {
+@media (max-width: 520px) {
+  .sd-mshell-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) minmax(0, 1fr);
+    gap: 6px;
+    padding-inline: 16px;
+  }
   .sd-mshell-brand { display: none; }
-  .sd-mshell-status { padding-inline: 7px; }
+  .sd-mshell-worlds { justify-self: start; }
+  .sd-mshell-status { justify-self: end; padding-inline: 7px; }
+  .sd-mshell-update { max-width: 33vw; }
+  .sd-mshell-worlds, .sd-mshell-status, .sd-mshell-update {
+    box-sizing: border-box;
+    min-height: 40px;
+    font-size: 12px;
+  }
   .sd-mshell-status-text { font-size: 11px; }
 }
 
@@ -234,6 +247,15 @@
     var(--sd-mobile-main-frame-center-tile-size) var(--sd-mobile-main-frame-center-tile-size);
   background-origin: border-box;
   background-clip: border-box;
+}
+
+/* Keep the home scroll viewport clear of the fixed tabs even mid-scroll. */
+.sd-mshell-body:has(.sd-mhome-wrap) {
+  padding-bottom: var(--sd-mobile-bottom-nav-space);
+}
+
+.sd-mshell-scroll:has(.sd-mhome-wrap) {
+  padding-bottom: 6px;
 }
 
 .sd-mshell-scroll {

@@ -315,6 +315,13 @@ export function installInstance(
   })
 }
 
+export function saveSteamInviteSetup(instanceId: string, visible: boolean) {
+  return request<{ steamInviteSetupVisible: boolean }>(`/api/instances/${encodeURIComponent(instanceId)}/steam-invite-setup`, {
+    method: 'PUT',
+    body: { visible },
+  })
+}
+
 // steamAuthLogin starts a one-shot authorization only when no valid SteamAuth
 // session is already ready. It stops after saving the invite-code session and
 // never downloads the game. The server must be stopped for a new authorization.

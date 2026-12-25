@@ -67,6 +67,7 @@ export type StardewDashboardData = {
   // 刷新函数（供各页面在操作完成后主动刷新）
   refreshAll: () => void
   refreshInstanceState: () => Promise<void>
+  applySteamInviteSetup: (worldId: string, visible: boolean) => void
   refreshSaves: () => Promise<void>
   refreshMods: () => Promise<void>
   refreshPlayers: () => Promise<void>

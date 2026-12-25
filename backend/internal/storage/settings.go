@@ -4,7 +4,26 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 )
+
+// This preference only controls the panel UI. It is independent of the game's
+// Steam invite intent, so an explicit false must survive subsequent logins.
+func steamInviteSetupKey(instanceID string) string {
+	return "steam_invite_setup_visible:" + instanceID
+}
+
+func (s *Store) SteamInviteSetupVisible(ctx context.Context, instanceID string) (bool, error) {
+	value, err := s.GetPanelSetting(ctx, steamInviteSetupKey(instanceID))
+	if err != nil {
+		return false, err
+	}
+	return strconv.ParseBool(value)
+}
+
+func (s *Store) SetSteamInviteSetupVisible(ctx context.Context, instanceID string, visible bool) error {
+	return s.SetPanelSetting(ctx, steamInviteSetupKey(instanceID), strconv.FormatBool(visible))
+}
 
 // GetPanelSetting returns a panel-wide setting value.
 func (s *Store) GetPanelSetting(ctx context.Context, key string) (string, error) {
