@@ -17,6 +17,7 @@ frontend/node_modules
 **/.vite
 website/docs/.vitepress/cache
 website/docs/.vitepress/dist
+website/cloudflare
 backend/internal/games/stardew_junimo/embedded/smapi-mod-src/bin
 backend/internal/games/stardew_junimo/embedded/smapi-mod-src/obj
 backend/internal/games/stardew_junimo/embedded/smapi-mod-contract-tests/bin

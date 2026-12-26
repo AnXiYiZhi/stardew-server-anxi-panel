@@ -1,0 +1,6 @@
+/faq                              /blog/                 302
+/faq/                             /blog/                 302
+/faq/index.html                   /blog/                 302
+/faq/known-issues                 /blog/?section=known   302
+/faq/known-issues.html            /blog/?section=known   302
+/faq/known-issues/                /blog/?section=known   302

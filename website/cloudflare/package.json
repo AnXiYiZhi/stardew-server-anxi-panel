@@ -1,0 +1,21 @@
+{
+  "name": "anxipanel-feedback",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "cf dev",
+    "build": "npm --prefix website run docs:build",
+    "bundle": "npm run build && cf build",
+    "setup:local": "node scripts/setup.mjs --local"
+  },
+  "devDependencies": {
+    "cf": "1.2.0",
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.176.2"
+  }
+}

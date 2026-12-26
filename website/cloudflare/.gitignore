@@ -1,0 +1,14 @@
+node_modules/
+.cloudflare/
+.wrangler/
+.dev.vars*
+.env*
+*.local.*
+*secrets*.json
+*.log
+*.sqlite*
+*.db
+*.pem
+*.key
+管理员登录.txt
+worker-configuration.d.ts

@@ -1,5 +1,9 @@
 # 文档门户网站建设方案
 
+## 两站源码目录
+
+GitHub Pages 的文档仍在 [website/docs](../website/docs/)，正式站及反馈中心位于 [website/cloudflare](../website/cloudflare/)。[两站构建说明](../website/README.md) 列出了依赖、路径与发布范围。以后同步新版说明时，在同一个提交中核对两套文档和正式站安装脚本摘要。复制静态站点不能恢复反馈中心的数据。
+
 ## 2026-12-25 v0.8.8 公开文档
 
 - [主仓库文档 78e9bcc7c](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/commit/78e9bcc7cdd5e137333c8a38978248c2583d04e0) 已通过 [Pages 51806127569](https://github.com/AnXiYiZhi/stardew-server-anxi-panel/actions/runs/51806127569) 发布。中英文 README、官网、安装和升级指南已更新。安装页不提供邀请码入口，新世界由管理员在世界设置打开显示，再停服并从总览授权。
